@@ -89,6 +89,10 @@ public abstract class JavascriptCodeTargetBase : AllInOneCodeTargetBase
         var sb = new StringBuilder(64 * 1024);
         string ctorArg = IsBinMode ? "_buf_" : "_json_";
 
+        if (IsBinMode)
+        {
+            sb.Append(ScriptByteBuf.Generate(typescript: false));
+        }
         sb.Append('\n');
         // Enums
         foreach (var @enum in ctx.ExportEnums)

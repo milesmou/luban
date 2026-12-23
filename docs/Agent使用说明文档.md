@@ -172,7 +172,7 @@ app_title,string,应用标题,Demo
 | **C# (`cs-bin`)** | `var tables = new cfg.Tables(f => new Luban.ByteBuf(File.ReadAllBytes($"{dir}/{f}.bytes")));` |
 | **C# (`cs-simple-json`)** | `var tables = new cfg.Tables(f => Luban.SimpleJSON.JSON.Parse(File.ReadAllText($"{dir}/{f}.json")));` |
 | **C# (`cs-dotnet-json`)** | `var tables = new cfg.Tables(f => JsonDocument.Parse(File.ReadAllText($"{dir}/{f}.json")).RootElement);` |
-| **TypeScript (`typescript-bin`)** | `const tables = new Tables(f => new ByteBuf(fs.readFileSync(dir + '/' + f + '.bytes')));` |
+| **TypeScript / JS (`*-bin`)** | `const tables = new Tables(f => new ByteBuf(loadBytes(f)));` |
 | **TypeScript / JS (`*-json`)** | `const tables = new Tables(f => JSON.parse(fs.readFileSync(dir + '/' + f + '.json', 'utf8')));` |
 | **GDScript (`gdscript-json`)** | `var tables = Schema.CfgTables.new(func(f): return JSON.parse_string(FileAccess.get_file_as_string("%s/%s.json" % [dir, f])))` |
 
@@ -202,7 +202,10 @@ tables.UnloadAll();                      // 清空管理器缓存
 **TypeScript / JavaScript**
 
 ```ts
-const tables = new Tables(file => new ByteBuf(fs.readFileSync(dir + '/' + file + '.bytes')), true)
+import { ByteBuf, Tables } from './schema'
+
+// loadBytes 由项目提供，同步返回 ArrayBuffer 或 Uint8Array。
+const tables = new Tables(file => new ByteBuf(loadBytes(file)), true)
 const shop = tables.TbShop.get(1)
 tables.isLoaded('TbItem')
 tables.unload('TbItem')
@@ -224,7 +227,28 @@ tables.load_all()
 tables.unload_all()
 ```
 
-### 6.3 引用与缓存生命周期
+### 6.3 小游戏中的 JS 和 TS 二进制加载
+
+`typescript-bin` 和 `javascript-bin` 会把 `ByteBuf` 写进生成的模块。升级后重新生成代码，从同一个模块导入 `ByteBuf` 与 `Tables`。使用原生 ES 模块的 JS 项目可写 `import { ByteBuf, Tables } from './schema.js'`。
+
+如果平台通过异步接口获取资源，可以先把所需的二进制文件及其依赖放入缓存，再同步读表。以下示例对应默认文件名 `tbitem.bytes`。
+
+```js
+import { ByteBuf, Tables } from './schema.js'
+
+export function createTables(files) {
+    // files 为 Map，键为文件名，值为原始二进制数据。
+    return new Tables(name => {
+        const bytes = files.get(name + '.bytes')
+        if (!bytes) throw new Error('配置尚未就绪 ' + name)
+        return new ByteBuf(bytes)
+    }, true)
+}
+```
+
+每次加载都用原始数据创建新读取器，避免复用已读到末尾的游标。传入 `Uint8Array` 子视图时直接传视图本身，以保留偏移和长度。内置解码支持中文和 Emoji，无需 `TextDecoder`、DOM 或 Node.js 的 `Buffer`。长整数沿用 JS 的 `number`，精确整数范围为 ±(2⁵³ − 1)，超出范围且要求精确的编号建议使用字符串。
+
+### 6.4 引用与缓存生命周期
 
 - C#、TypeScript 和 JavaScript 在解析生成的对象引用时自动加载依赖。循环引用复用同一批表实例。如果加载函数抛出异常，本次新增的缓存会回滚，修复后可重试。
 - 卸载物品表会同时移除直接或间接持有其对象引用的表。单独卸载商店表时，物品表仍可复用。GDScript 记录保留外键值，按需分别加载和卸载各表。

@@ -15,6 +15,8 @@
 
 ## 核心特性
 
+- **小游戏二进制加载**：`typescript-bin` 和 `javascript-bin` 在生成的 `schema.ts` 或 `schema.js` 中直接导出 `ByteBuf` 和 `Tables`，接收 `ArrayBuffer` 或 `Uint8Array`。内置 UTF-8 解码，无需 DOM、Node.js 或第三方运行时库。
+
 - **运行时加载**：默认全量加载。构造管理器时传入第二个参数 `true` 可启用懒加载，支持按表预加载、查询缓存、卸载与重载。详见 [Agent 使用说明第 6 节](./docs/Agent使用说明文档.md#6-加载生成的数据)。
 
 - **极小单文件 NativeAOT**：全静态编译、零反射、无外部 DLL/模板依赖（Windows `win-x64` 单个 `luban.exe` 约 **6.96 MB**），第三方 NuGet 依赖仅保留 `ExcelDataReader`。

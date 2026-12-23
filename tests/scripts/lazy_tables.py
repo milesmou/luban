@@ -85,30 +85,63 @@ Console.WriteLine("C# OK");
 
 
 def scripts():
-    # Each integer in this fixture fits in a single Luban byte.
-    write("typescript-bin/luban/ByteBuf.ts", """
-export default class ByteBuf {
-    private i = 0
-    constructor(private data: Uint8Array) {}
-    readInt() { return this.data[this.i++] }
-}
-""")
-    run(shutil.which("tsc.cmd") or "tsc", "--strict", "--target", "ES2020", "--module",
-        "commonjs", "typescript-bin/gen/schema.ts")
+    # Use the real writer at each variable-width integer boundary.
+    values = [0, 127, 128, 16383, 16384, 2**21-1, 2**21, 2**28-1, 2**28,
+              2**31-1, -2**31, 2**35-1, 2**35, 2**42-1, 2**42, 2**49-1,
+              2**49, 2**53-1, -(2**53-1), -1]
+    rows = ['##var,id,small,num,wide,flag,octet,ratio,cost,title,items',
+            '##type,int,short,int,long,bool,byte,float,double,string,"(list#sep=|),int"']
+    for i, v in enumerate(values):
+        small = [127, 128, 16383, 16384, -32768, 32767][i % 6]
+        num = v if -2**31 <= v < 2**31 else -1
+        title = "Aé中文🌙" * 20 if i else ""
+        rows.append(f",{i+1},{small},{num},{v},true,255,-1.25,3.125,{title},1|128|-2")
+    write("Reader/#Probe.csv", "\n".join(rows) + "\n")
+    base = [exe, "--dataDir", "Reader", "-t", "all"]
+    run(*base, "-f", "--strict", "--errorFormat", "json")
+    for lang in ("typescript", "javascript"):
+        run(*base, "-c", lang + "-bin", "-d", "bin", "-x", f"outputCodeDir={lang}-bin/probe",
+            "-x", f"outputDataDir={lang}-bin/probeData")
+    run(shutil.which("tsc.cmd") or "tsc", "--strict", "--target", "ES2017", "--lib", "ES2017",
+        "--module", "commonjs", "typescript-bin/gen/schema.ts", "typescript-bin/probe/schema.ts")
     write("javascript-bin/package.json", '{"type":"module"}')
     write("test.mjs", """
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { Tables as JS } from './javascript-bin/gen/schema.js';
-import { Tables as TS } from './typescript-bin/gen/schema.js';
-for (const [lang, Tables] of [['javascript', JS], ['typescript', TS]]) {
+globalThis.TextDecoder = globalThis.TextEncoder = globalThis.Buffer = undefined;
+for (const lang of ['javascript', 'typescript']) {
+    const {Tables, ByteBuf} = await import('./' + lang + '-bin/gen/schema.js');
+    const probe = await import('./' + lang + '-bin/probe/schema.js');
+    const values = """ + str(values) + """;
+    const raw = fs.readFileSync(lang + '-bin/probeData/tbprobe.bytes');
+    const storage = new Uint8Array(raw.length + 10);
+    storage.set(raw, 3);
+    const input = new probe.ByteBuf(storage.subarray(3, 3 + raw.length));
+    const table = new probe.Tables(() => input).TbProbe;
+    assert.equal(input.size, 0);
+    for (const [i, v] of values.entries()) {
+        const row = table.get(i + 1);
+        assert.equal(row.small, [127, 128, 16383, 16384, -32768, 32767][i % 6]);
+        assert.equal(row.num, v >= -(2**31) && v < 2**31 ? v : -1);
+        assert.equal(row.wide, v);
+        assert.equal(row.flag, true);
+        assert.equal(row.octet, 255);
+        assert.equal(row.ratio, -1.25);
+        assert.equal(row.cost, 3.125);
+        assert.equal(row.title, i ? 'Aé中文🌙'.repeat(20) : '');
+        assert.deepEqual(row.items, [1, 128, -2]);
+    }
+    for (const bad of [[2, 65], [1, 0x80], [2, 0xc2, 0], [3, 0xed, 0xa0, 0x80],
+                       [4, 0xf4, 0x90, 0x80, 0x80], [3, 0xe0, 0x80, 0x80]]) {
+        assert.throws(() => new ByteBuf(new Uint8Array(bad)).readString(), RangeError);
+    }
+    assert.throws(() => new ByteBuf(new Uint8Array([0xf0])).readInt(), RangeError);
     let reads = 0, fail = false;
     const read = file => {
         ++reads;
         if (fail && file === 'goods') throw Error('missing');
         const bytes = fs.readFileSync(lang + '-bin/data/' + file + '.bytes');
-        let i = 0;
-        return { readInt: () => bytes[i++] };
+        return new ByteBuf(new Uint8Array(bytes).buffer);
     };
     const eager = new Tables(read);
     assert.equal(reads, 5);

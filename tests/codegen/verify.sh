@@ -44,11 +44,8 @@ JAVA
     ;;
 node)
     cp -r "$out"/{typescript-*,javascript-*} .
-    mkdir luban
-    cp "$examples/TypeScript_NodeJs_Bin/luban/ByteBuf.ts" luban/
     cp "$here"/node/package*.json .
     npm ci --no-audit --no-fund
-    cp "$examples/Javascript_NodeJs_bin/luban/ByteBuf.js" javascript-bin/ByteBuf.mjs
     cp "$here/node.mjs" .
     ts=(./node_modules/.bin/tsc --target es2017 --module commonjs --noImplicitAny --skipLibCheck --esModuleInterop)
     for format in bin json; do

@@ -103,7 +103,7 @@ public abstract class TypescriptCodeTargetBase : AllInOneCodeTargetBase
 
         if (IsBinMode)
         {
-            sb.Append("\nimport ByteBuf from '../luban/ByteBuf'\n\n");
+            sb.Append(ScriptByteBuf.Generate(typescript: true));
         }
         else
         {
