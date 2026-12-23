@@ -1,0 +1,99 @@
+name: Release NativeAOT
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.rid }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            binary: luban.exe
+          - os: macos-latest
+            rid: osx-arm64
+            binary: luban
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish NativeAOT
+        run: >-
+          dotnet publish src/Luban/Luban.csproj -c Release
+          -r ${{ matrix.rid }} -p:PublishAot=true -o publish
+
+      - name: Package and smoke-test the standalone program
+        shell: python
+        env:
+          RID: ${{ matrix.rid }}
+          BINARY: ${{ matrix.binary }}
+        run: |
+          import os
+          from pathlib import Path
+          import subprocess
+          import tempfile
+          from zipfile import ZipFile, ZIP_DEFLATED
+
+          binary = os.environ["BINARY"]
+          docs = ["Agent使用说明文档.md", "数据表配置说明文档.md"]
+          archive = "luban-" + os.environ["RID"] + ".zip"
+          with ZipFile(archive, "w", ZIP_DEFLATED) as package:
+              for name in [binary, *docs]:
+                  package.write(Path("publish") / name, name)
+
+          with ZipFile(archive) as package, tempfile.TemporaryDirectory() as tmp:
+              package.extractall(tmp)
+              for name in docs:
+                  if (Path(tmp) / name).read_bytes() != (Path("docs") / name).read_bytes():
+                      raise SystemExit(f"Document mismatch: {name}")
+              exe = Path(tmp) / binary
+              if os.name != "nt":
+                  # Python's extractall does not restore Unix permissions.
+                  mode = package.getinfo(binary).external_attr >> 16
+                  exe.chmod(mode & 0o777)
+              subprocess.run([exe, "--help"], cwd=tmp, check=True)
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: luban-${{ matrix.rid }}
+          path: luban-${{ matrix.rid }}.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: luban-*
+          merge-multiple: true
+      - name: Verify architectures and publish both packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          unzip -p luban-win-x64.zip luban.exe > win.exe
+          unzip -p luban-osx-arm64.zip luban > mac
+          file win.exe | grep -E 'PE32\+.*x86-64'
+          file mac | grep -E 'Mach-O 64-bit.*arm64'
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes --title "Luban $GITHUB_REF_NAME" \
+            luban-win-x64.zip luban-osx-arm64.zip

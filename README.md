@@ -151,6 +151,17 @@ dotnet publish src/Luban/Luban.csproj -c Release -r osx-arm64
 
 ---
 
+## GitHub Actions 发布
+
+在 Actions 中手动运行 **Release NativeAOT** 可验证构建并下载产物。推送以 `v` 开头的 Git 标签（例如 `v5.2.1`）时，Windows x64 和 macOS ARM64 分别在原生 Runner 上并行编译。两个压缩包解压后都通过启动测试，且 Linux 汇总任务核对程序架构后，工作流才会创建对应标签的 GitHub Release。
+
+| 压缩包 | 可执行文件 |
+| --- | --- |
+| `luban-win-x64.zip` | `luban.exe` |
+| `luban-osx-arm64.zip` | `luban` |
+
+每个压缩包根目录还包含 `Agent使用说明文档.md` 和 `数据表配置说明文档.md`。手动运行仅上传 Actions 构建产物。
+
 ## 致谢与许可
 
 本项目衍生自 Code Philosophy 的开源项目 [Luban](https://github.com/focus-creative-games/luban)，遵循 [MIT License](./LICENSE)。

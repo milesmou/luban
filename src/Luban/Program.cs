@@ -31,6 +31,8 @@ namespace Luban;
 
 internal static class Program
 {
+    private static string ToolVersion => typeof(Program).Assembly.GetName().Version.ToString(3);
+
     private sealed class CommandOptions
     {
         public string DataDir { get; set; } = ".";
@@ -402,7 +404,7 @@ internal static class Program
             }
             if (arg is "--version")
             {
-                Console.WriteLine("Luban 5.2.0 (NativeAOT Lite)");
+                Console.WriteLine($"Luban {ToolVersion} (NativeAOT Lite)");
                 Environment.Exit(0);
             }
 
@@ -559,8 +561,8 @@ internal static class Program
 
     private static void PrintHelp()
     {
-        Console.Error.WriteLine("""
-            Luban 5.2.0 (NativeAOT Lite: C#, TypeScript, JavaScript, GDScript | xlsx, UTF-8 csv | bin, json)
+        Console.Error.WriteLine($$"""
+            Luban {{ToolVersion}} (NativeAOT Lite: C#, TypeScript, JavaScript, GDScript | xlsx, UTF-8 csv | bin, json)
             Usage: Luban [options]
 
             Config & Schema (no luban.conf required):
