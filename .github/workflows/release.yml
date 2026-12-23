@@ -4,6 +4,15 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      intel_mac:
+        description: Build ARM64 on an Intel Mac if ARM64 runners are unavailable
+        type: boolean
+        default: false
+      release_tag:
+        description: Existing v-prefixed tag to build and release (blank for build only)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -18,12 +27,15 @@ jobs:
           - os: windows-latest
             rid: win-x64
             binary: luban.exe
-          - os: macos-latest
+          - os: ${{ inputs.intel_mac && 'macos-15-intel' || 'macos-latest' }}
             rid: osx-arm64
             binary: luban
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
@@ -36,13 +48,18 @@ jobs:
           dotnet publish src/Luban/Luban.csproj -c Release
           -r ${{ matrix.rid }} -p:PublishAot=true -o publish
 
-      - name: Package and smoke-test the standalone program
+      - name: Apply ad hoc signature after native linking
+        if: runner.os == 'macOS'
+        run: codesign --force --sign - publish/luban
+
+      - name: Package and verify the standalone program
         shell: python
         env:
           RID: ${{ matrix.rid }}
           BINARY: ${{ matrix.binary }}
         run: |
           import os
+          import platform
           from pathlib import Path
           import subprocess
           import tempfile
@@ -65,7 +82,10 @@ jobs:
                   # Python's extractall does not restore Unix permissions.
                   mode = package.getinfo(binary).external_attr >> 16
                   exe.chmod(mode & 0o777)
-              subprocess.run([exe, "--help"], cwd=tmp, check=True)
+                  subprocess.run(["lipo", "-verify_arch", "arm64", exe], check=True)
+                  subprocess.run(["codesign", "--verify", exe], check=True)
+              if os.name == "nt" or platform.machine() == "arm64":
+                  subprocess.run([exe, "--help"], cwd=tmp, check=True)
 
       - uses: actions/upload-artifact@v6
         with:
@@ -76,7 +96,7 @@ jobs:
 
   release:
     needs: build
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || startsWith(inputs.release_tag, 'v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -89,11 +109,12 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           unzip -p luban-win-x64.zip luban.exe > win.exe
           unzip -p luban-osx-arm64.zip luban > mac
           file win.exe | grep -E 'PE32\+.*x86-64'
           file mac | grep -E 'Mach-O 64-bit.*arm64'
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --generate-notes --title "Luban $GITHUB_REF_NAME" \
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes --title "Luban $TAG" \
             luban-win-x64.zip luban-osx-arm64.zip

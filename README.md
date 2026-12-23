@@ -160,7 +160,7 @@ dotnet publish src/Luban/Luban.csproj -c Release -r osx-arm64
 | `luban-win-x64.zip` | `luban.exe` |
 | `luban-osx-arm64.zip` | `luban` |
 
-每个压缩包根目录还包含 `Agent使用说明文档.md` 和 `数据表配置说明文档.md`。手动运行仅上传 Actions 构建产物。
+每个压缩包根目录还包含 `Agent使用说明文档.md` 和 `数据表配置说明文档.md`。手动运行默认只上传构建产物。填写已有的 `v` 开头标签可为该标签补发 Release。ARM64 Runner 不可用时，勾选 `intel_mac` 可由 Intel Mac 交叉编译 ARM64 程序，此时用架构和签名检查代替 macOS 启动测试。
 
 ## 致谢与许可
 
