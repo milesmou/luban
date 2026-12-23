@@ -213,19 +213,56 @@ public class GdscriptJsonCodeTarget : GdscriptCodeTargetBase
         // Manager
         string fullManagerName = TypeUtil.MakeFullName(ctx.Target.TopModule, ctx.Target.Manager);
         sb.Append($"class {GdscriptCommonTemplateExtension.StrFullName(fullManagerName)}:\n");
+        sb.Append("    var _loader: Callable\n    var _cache: Dictionary = {}\n");
         foreach (var table in ctx.ExportTables)
         {
             if (!string.IsNullOrEmpty(table.Comment))
             {
                 sb.Append($"    ## {TypeTemplateExtension.HtmlEscape(table.Comment)}\n");
             }
-            sb.Append($"    var {GdscriptCommonTemplateExtension.ToFieldName(table.Name)}: {GdscriptCommonTemplateExtension.FullName(table)}\n");
+            sb.Append($"    var {GdscriptCommonTemplateExtension.ToFieldName(table.Name)}: {GdscriptCommonTemplateExtension.FullName(table)}:\n");
+            sb.Append($"        get: return load_table(\"{table.Name}\")\n");
         }
-        sb.Append("\n    func _init(loader: Callable) -> void:\n");
+        sb.Append("""
+
+    func _init(loader: Callable, lazy: bool = false) -> void:
+        _loader = loader
+        if not lazy:
+            load_all()
+
+    func is_loaded(table_name: String) -> bool:
+        return _cache.has(table_name)
+
+    func load_table(table_name: String):
+        if _cache.has(table_name):
+            return _cache[table_name]
+        match table_name:
+
+""");
         foreach (var table in ctx.ExportTables)
         {
-            sb.Append($"        self.{GdscriptCommonTemplateExtension.ToFieldName(table.Name)} = {GdscriptCommonTemplateExtension.FullName(table)}.new(loader.call('{table.OutputDataFile}'))\n");
+            sb.Append($"            \"{table.Name}\":\n                _cache[table_name] = {GdscriptCommonTemplateExtension.FullName(table)}.new(_loader.call(\"{table.OutputDataFile}\"))\n");
         }
+        sb.Append("""
+            _:
+                push_error("Unknown table: " + table_name)
+                return null
+        return _cache[table_name]
+
+    func unload(table_name: String) -> bool:
+        return _cache.erase(table_name)
+
+    func unload_all() -> void:
+        _cache.clear()
+
+    func load_all() -> void:
+
+""");
+        foreach (var table in ctx.ExportTables)
+        {
+            sb.Append($"        load_table(\"{table.Name}\")\n");
+        }
+        if (ctx.ExportTables.Count == 0) sb.Append("        pass\n");
 
         var writer = new CodeWriter();
         writer.Write(sb.ToString());

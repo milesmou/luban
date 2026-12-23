@@ -163,6 +163,10 @@ app_title,string,应用标题,Demo
 
 ## 6. 加载生成的数据
 
+### 6.1 默认全量加载
+
+管理器只接收加载函数时，构造阶段会读取本次导出的全部表。以下示例沿用这个行为。
+
 | 目标 | 加载示例 |
 | :--- | :--- |
 | **C# (`cs-bin`)** | `var tables = new cfg.Tables(f => new Luban.ByteBuf(File.ReadAllBytes($"{dir}/{f}.bytes")));` |
@@ -173,6 +177,59 @@ app_title,string,应用标题,Demo
 | **GDScript (`gdscript-json`)** | `var tables = Schema.CfgTables.new(func(f): return JSON.parse_string(FileAccess.get_file_as_string("%s/%s.json" % [dir, f])))` |
 
 ---
+
+### 6.2 按需加载与卸载
+
+用新版工具重新生成代码即可使用下列接口。数据表格式和命令行参数保持不变。给构造函数传入第二个参数 `true` 后，首次访问表属性时才调用同步加载函数，此后复用缓存。两种模式都支持卸载。
+
+以下示例使用 [配表手册](./数据表配置说明文档.md) 中的物品表和商店表。管理接口接收表名 `TbItem`，加载函数接收输出文件名 `tbitem`（不含扩展名）。设置 `#output=goods` 后，传给加载函数的名称变为 `goods`。
+
+**C#**
+
+```csharp
+var tables = new cfg.Tables(
+    file => new Luban.ByteBuf(File.ReadAllBytes($"{dir}/{file}.bytes")),
+    lazy: true);
+var item = tables.TbItem.Get(1001);       // 首次读取物品表
+tables.Load(nameof(cfg.Tables.TbShop));   // 提前加载商店表
+bool loaded = tables.IsLoaded("TbItem"); // 仅查询，不触发读取
+tables.Unload("TbItem");                 // 同时移除引用物品的商店表缓存
+var fresh = tables.TbItem.Get(1001);     // 再次读取
+tables.LoadAll();                        // 补齐未加载的表
+tables.UnloadAll();                      // 清空管理器缓存
+```
+
+**TypeScript / JavaScript**
+
+```ts
+const tables = new Tables(file => new ByteBuf(fs.readFileSync(dir + '/' + file + '.bytes')), true)
+const shop = tables.TbShop.get(1)
+tables.isLoaded('TbItem')
+tables.unload('TbItem')
+tables.load('TbShop')
+tables.loadAll()
+tables.unloadAll()
+```
+
+**GDScript**
+
+```gdscript
+var loader = func(file): return JSON.parse_string(FileAccess.get_file_as_string("%s/%s.json" % [dir, file]))
+var tables = Schema.CfgTables.new(loader, true)
+var item = tables.tbItem.get_item(1001)
+tables.load_table("TbShop")
+tables.is_loaded("TbItem")
+tables.unload("TbItem")
+tables.load_all()
+tables.unload_all()
+```
+
+### 6.3 引用与缓存生命周期
+
+- C#、TypeScript 和 JavaScript 在解析生成的对象引用时自动加载依赖。循环引用复用同一批表实例。如果加载函数抛出异常，本次新增的缓存会回滚，修复后可重试。
+- 卸载物品表会同时移除直接或间接持有其对象引用的表。单独卸载商店表时，物品表仍可复用。GDScript 记录保留外键值，按需分别加载和卸载各表。
+- 单表卸载返回布尔值，未缓存时返回 `false`。清空缓存后可以继续使用原管理器。
+- 卸载只移除管理器持有的引用。业务代码保存的旧记录仍然有效，重载后请重新查询。加载函数应在每次调用时提供可从头读取的数据，外部资源缓存由调用方管理。
 
 ## 7. 读取校验结果
 

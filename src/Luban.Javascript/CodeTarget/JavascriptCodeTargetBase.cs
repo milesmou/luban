@@ -289,29 +289,7 @@ public abstract class JavascriptCodeTargetBase : AllInOneCodeTargetBase
         }
 
         // Manager
-        sb.Append($"export class {ctx.Target.Manager} {{\n");
-        foreach (var table in ctx.ExportTables)
-        {
-            if (!string.IsNullOrEmpty(table.Comment))
-            {
-                sb.Append("    /**\n");
-                sb.Append($"     * {TypeTemplateExtension.EscapeComment(table.Comment)}\n");
-                sb.Append("     */\n");
-            }
-            sb.Append($"    get {table.Name}() {{ return this._{table.Name};}}\n");
-        }
-        sb.Append("\n    constructor(loader) {\n");
-        foreach (var table in ctx.ExportTables)
-        {
-            sb.Append($"        this._{table.Name} = new {JavascriptCommonTemplateExtension.FullName(table)}(loader('{table.OutputDataFile}'));\n");
-        }
-        sb.Append('\n');
-        foreach (var table in ctx.ExportTables)
-        {
-            sb.Append($"        this._{table.Name}.resolve(this);\n");
-        }
-        sb.Append("    }\n");
-        sb.Append("}\n");
+        ScriptTableManager.Append(sb, ctx, table => JavascriptCommonTemplateExtension.FullName(table));
 
         var writer = new CodeWriter();
         writer.Write(sb.ToString());

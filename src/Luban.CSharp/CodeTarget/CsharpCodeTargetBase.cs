@@ -199,34 +199,162 @@ public abstract class CsharpCodeTargetBase : CodeTargetBase
         AppendNamespaceBegin(sb, ctx.Target.TopModule);
         sb.Append($"public partial class {ctx.Target.Manager}\n");
         sb.Append("{\n");
+        sb.Append($$"""
+    private sealed class CacheEntry
+    {
+        public readonly object Table;
+        public readonly System.Action<{{ctx.Target.Manager}}> Resolve;
+        public readonly System.Collections.Generic.HashSet<string> Users = new System.Collections.Generic.HashSet<string>();
+
+        public CacheEntry(object table, System.Action<{{ctx.Target.Manager}}> resolve)
+        {
+            Table = table;
+            Resolve = resolve;
+        }
+    }
+
+    private readonly System.Func<string, {{LoaderArgType}}> _loader;
+    private readonly System.Collections.Generic.Dictionary<string, CacheEntry> _cache = new System.Collections.Generic.Dictionary<string, CacheEntry>();
+    private readonly System.Collections.Generic.List<string> _pending = new System.Collections.Generic.List<string>();
+    private string _owner;
+
+    public {{ctx.Target.Manager}}(System.Func<string, {{LoaderArgType}}> loader) : this(loader, false) { }
+
+    public {{ctx.Target.Manager}}(System.Func<string, {{LoaderArgType}}> loader, bool lazy)
+    {
+        _loader = loader;
+        if (!lazy) LoadAll();
+    }
+
+""");
         foreach (var table in tables)
         {
+            string name = CodeStyle.FormatProperty(table.Name);
             if (!string.IsNullOrEmpty(table.Comment))
             {
-                sb.Append("    /// <summary>\n");
-                sb.Append($"    /// {TypeTemplateExtension.EscapeComment(table.Comment)}\n");
-                sb.Append("    /// </summary>\n");
+                sb.Append($"    /// <summary>\n    /// {TypeTemplateExtension.EscapeComment(table.Comment)}\n    /// </summary>\n");
             }
-            sb.Append($"    public {table.FullName} {CodeStyle.FormatProperty(table.Name)} {{get; }}\n");
+            sb.Append($"    public {table.FullName} {name} => ({table.FullName})Load(nameof({name}));\n");
         }
-        sb.Append('\n');
-        sb.Append($"    public {ctx.Target.Manager}(System.Func<string, {LoaderArgType}> loader)\n");
-        sb.Append("    {\n");
+        sb.Append("""
+
+    private CacheEntry Create(string name)
+    {
+        switch (name)
+        {
+
+""");
         foreach (var table in tables)
         {
-            sb.Append($"        {CodeStyle.FormatProperty(table.Name)} = new {table.FullName}(loader(\"{table.OutputDataFile}\"));\n");
+            sb.Append($$"""
+            case nameof({{CodeStyle.FormatProperty(table.Name)}}):
+            {
+                var table = new {{table.FullName}}(_loader("{{table.OutputDataFile}}"));
+                return new CacheEntry(table, table.ResolveRef);
+            }
+
+""");
         }
-        sb.Append("        ResolveRef();\n");
-        sb.Append("    }\n");
-        sb.Append('\n');
-        sb.Append("    private void ResolveRef()\n");
-        sb.Append("    {\n");
+        sb.Append("""
+            default: throw new System.ArgumentException("Unknown table: " + name, nameof(name));
+        }
+    }
+
+    private CacheEntry Ensure(string name)
+    {
+        if (!_cache.TryGetValue(name, out var entry))
+        {
+            entry = Create(name);
+            _cache.Add(name, entry);
+            _pending.Add(name);
+        }
+        if (_owner != null) entry.Users.Add(_owner);
+        return entry;
+    }
+
+    public bool IsLoaded(string name)
+    {
+        lock (_cache) return _cache.ContainsKey(name);
+    }
+
+    public object Load(string name)
+    {
+        lock (_cache)
+        {
+            if (_owner != null) return Ensure(name).Table;
+            if (_cache.TryGetValue(name, out var entry)) return entry.Table;
+            Populate(name);
+            return _cache[name].Table;
+        }
+    }
+
+    public void LoadAll()
+    {
+        lock (_cache) Populate(null);
+    }
+
+    private void Populate(string name)
+    {
+        try
+        {
+            if (name != null) Ensure(name);
+            else
+            {
+
+""");
         foreach (var table in tables)
         {
-            sb.Append($"        {CodeStyle.FormatProperty(table.Name)}.ResolveRef(this);\n");
+            sb.Append($"                Ensure(nameof({CodeStyle.FormatProperty(table.Name)}));\n");
         }
-        sb.Append("    }\n");
-        sb.Append("}\n\n");
+        sb.Append("""
+            }
+            // Cache before resolving. References can append more tables or point back to existing ones.
+            for (int i = 0; i < _pending.Count; ++i)
+            {
+                _owner = _pending[i];
+                _cache[_owner].Resolve(this);
+            }
+        }
+        catch
+        {
+            foreach (var key in _pending) _cache.Remove(key);
+            foreach (var entry in _cache.Values) entry.Users.ExceptWith(_pending);
+            throw;
+        }
+        finally
+        {
+            _owner = null;
+            _pending.Clear();
+        }
+    }
+
+    public bool Unload(string name)
+    {
+        lock (_cache)
+        {
+            if (!_cache.ContainsKey(name)) return false;
+            var removed = new System.Collections.Generic.HashSet<string>();
+            var queue = new System.Collections.Generic.Queue<string>();
+            queue.Enqueue(name);
+            while (queue.Count != 0)
+            {
+                string key = queue.Dequeue();
+                if (!removed.Add(key)) continue;
+                foreach (var user in _cache[key].Users) queue.Enqueue(user);
+                _cache.Remove(key);
+            }
+            foreach (var entry in _cache.Values) entry.Users.ExceptWith(removed);
+            return true;
+        }
+    }
+
+    public void UnloadAll()
+    {
+        lock (_cache) _cache.Clear();
+    }
+}
+
+""");
         AppendNamespaceEnd(sb, ctx.Target.TopModule);
         writer.Write(sb.ToString());
     }

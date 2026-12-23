@@ -466,41 +466,7 @@ public abstract class TypescriptCodeTargetBase : AllInOneCodeTargetBase
         sb.Append(IsBinMode
             ? "type ByteBufLoader = (file: string) => ByteBuf\n\n"
             : "type JsonLoader = (file: string) => any\n\n");
-        sb.Append($"export class {managerName} {{\n");
-        foreach (var table in ctx.ExportTables)
-        {
-            sb.Append($"    private _{table.Name}: {table.FullName}\n");
-            if (!string.IsNullOrEmpty(table.Comment))
-            {
-                sb.Append("    /**\n");
-                sb.Append($"     * {TypeTemplateExtension.EscapeComment(table.Comment)}\n");
-                sb.Append("     */\n");
-            }
-            sb.Append($"    get {table.Name}(): {table.FullName}  {{ return this._{table.Name};}}\n");
-        }
-        if (IsBinMode)
-        {
-            sb.Append("\n    static getTableNames(): string[] {\n");
-            sb.Append("        let names: string[] = [];\n");
-            foreach (var table in ctx.ExportTables)
-            {
-                sb.Append($"        names.push('{table.OutputDataFile}');\n");
-            }
-            sb.Append("        return names;\n");
-            sb.Append("    }\n");
-        }
-        sb.Append($"\n    constructor(loader: {loaderTypeName}) {{\n");
-        foreach (var table in ctx.ExportTables)
-        {
-            sb.Append($"        this._{table.Name} = new {table.FullName}(loader('{table.OutputDataFile}'))\n");
-        }
-        sb.Append('\n');
-        foreach (var table in ctx.ExportTables)
-        {
-            sb.Append($"        this._{table.Name}.resolve(this)\n");
-        }
-        sb.Append("    }\n");
-        sb.Append("}\n");
+        ScriptTableManager.Append(sb, ctx, table => table.FullName, loaderTypeName);
 
         var writer = new CodeWriter();
         writer.Write(sb.ToString());
