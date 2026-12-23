@@ -9,6 +9,10 @@ on:
         description: Build ARM64 on an Intel Mac if ARM64 runners are unavailable
         type: boolean
         default: false
+      arm_runner:
+        description: macOS ARM64 runner image
+        type: choice
+        options: [macos-latest, macos-15, macos-26]
       release_tag:
         description: Existing v-prefixed tag to build and release (blank for build only)
         type: string
@@ -27,7 +31,7 @@ jobs:
           - os: windows-latest
             rid: win-x64
             binary: luban.exe
-          - os: ${{ inputs.intel_mac && 'macos-15-intel' || 'macos-latest' }}
+          - os: ${{ inputs.intel_mac && 'macos-15-intel' || inputs.arm_runner || 'macos-latest' }}
             rid: osx-arm64
             binary: luban
     runs-on: ${{ matrix.os }}
