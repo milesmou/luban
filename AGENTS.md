@@ -25,7 +25,9 @@
 
 ### 1.2 必须遵守（MUST）
 1. **先查后改**：在修改或新增引用现有结构的表之前，必须先导出 `schema-json` 核实表名、字段名、类型与分组，禁止凭猜测编写。
-2. **优先使用 UTF-8（无 BOM）`.csv`**：Agent 新建配置表或编辑纯文本数据时，优先创建/修改 UTF-8 `.csv`；仅当项目已存在 `.xlsx` 时才编辑对应 `.xlsx` 的目标 Sheet，且不得破坏原 `A1` 表头与无关 Sheet。
+2. **默认采用 `csv + bin` 方案**：
+   - **数据源**：Agent 新建或维护配置表时，默认使用 **UTF-8（无 BOM）`.csv`**（固定 `,` 分隔）；仅当项目已有 `.xlsx` 或用户明确要求时才编辑 `.xlsx` 的目标 Sheet，且不得破坏原 `A1` 表头与无关 Sheet。
+   - **导出目标**：默认使用二进制方案 **`-d bin`** 搭配对应 `*-bin` 代码目标（如 `cs-bin`、`typescript-bin`、`javascript-bin`）；仅当目标语言仅支持 JSON（如 `gdscript-json`）或用户明确要求 JSON 导出时，才使用 `-d json` / `*-json`。
 3. **修改后必须闭环校验**：每次改动表结构或数据后，必须执行 `luban --dataDir <dir> -t all -f --strict --errorFormat json`，确认退出码为 `0` 后再产出代码与数据。
 4. **代码与数据目标必须成对匹配**：
    - 二进制加载：`cs-bin` / `typescript-bin` / `javascript-bin` ↔ `-d bin`（或 `bin-offset`）
@@ -57,21 +59,20 @@ luban --dataDir <dataDir> -t all -c schema-json -x outputCodeDir=<tmpSchemaDir>
 # Step 3: 严格校验（加载全部数据并运行校验器，不写业务产物，stderr 输出 JSON 诊断）
 luban --dataDir <dataDir> -t all -f --strict --errorFormat json
 
-# Step 4: 生成代码与数据（单目标）
+# Step 4: 生成代码与数据（默认推荐：csv 数据源 + bin 二进制方案）
 luban --dataDir <dataDir> -t client --topModule <ns> --manager Tables \
   -c cs-bin -d bin \
   -x outputCodeDir=<codeOutDir> \
   -x outputDataDir=<dataOutDir>
 
-# Step 4 (多目标并发示例): 必须按目标名分目录
+# Step 4 (多目标并发示例): 默认使用 *-bin + bin，按目标名分目录；仅在需要 JSON 目标时额外追加 -d json
 luban --dataDir <dataDir> -t all \
-  -c cs-bin -c typescript-bin -c gdscript-json \
-  -d bin -d json \
+  -c cs-bin -c typescript-bin -c javascript-bin \
+  -d bin \
   -x cs-bin.outputCodeDir=<out>/code/cs \
   -x typescript-bin.outputCodeDir=<out>/code/ts \
-  -x gdscript-json.outputCodeDir=<out>/code/gd \
-  -x bin.outputDataDir=<out>/data/bin \
-  -x json.outputDataDir=<out>/data/json
+  -x javascript-bin.outputCodeDir=<out>/code/js \
+  -x bin.outputDataDir=<out>/data/bin
 ```
 
 ---

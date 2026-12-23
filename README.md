@@ -7,17 +7,18 @@
 去除运行时反射、Scriban 模板引擎与冗余依赖后，直接编译为 **~7 MB 单文件原生可执行程序 `luban`**（无需安装 .NET Runtime，无需外部模板和配置文件，毫秒级冷启动），开箱即用且对 AI Agent 工作流高度友好。
 
 > **主要面向 AI Agent 使用**：
-> - 仓库内 Agent 强制规范与完整操作手册：**[AGENTS.md](./AGENTS.md)**
-> - 可复制到业务项目的独立 Agent Skill 包：**[ai/skills/luban/SKILL.md](./ai/skills/luban/SKILL.md)**（接入说明见 [ai/README.md](./ai/README.md)）
+> - [数据表配置说明](./docs/数据表配置说明文档.md) 提供可直接复制的 CSV 和 Excel 配表示例，随工具一起发布。
+> - 随工具一同发布的 Agent 使用说明：**[docs/Agent使用说明文档.md](./docs/Agent使用说明文档.md)**（执行 `dotnet publish` 后会与 `luban` 可执行程序一同输出到发布目录 `Agent使用说明文档.md`）
+> - 本仓库根目录规范入口：**[AGENTS.md](./AGENTS.md)**
 
 ---
 
 ## 核心特性
 
 - **极小单文件 NativeAOT**：全静态编译、零反射、无外部 DLL/模板依赖（Windows `win-x64` 单个 `luban.exe` 约 **6.96 MB**），第三方 NuGet 依赖仅保留 `ExcelDataReader`。
-- **免 `luban.conf` 零配置**：内置默认分组与目标（`all` / `client` / `server` / `editor`），所有配置均可通过默认值 + 命令行参数控制。
+- **命令行配置**：内置默认分组与目标（`all` / `client` / `server` / `editor`），所有配置均可通过默认值 + 命令行参数控制。
 - **表头自描述，免维护 `__tables__`**：
-  - `.xlsx`：自动按工作表（Sheet）独立成表，直接使用 Sheet 名作为表名，多 Sheet 不再合并为同一张表。
+  - `.xlsx`：自动按工作表（Sheet）独立成表，直接使用 Sheet 名作为表名。
   - `.csv`：支持 `#表名[-注释].csv` 自动导入，强制 **UTF-8** 编码校验，彻底杜绝 GBK/ANSI 乱码隐患。
   - 支持在 A1 单元格直接声明 `#mode=one|list|map`、`#index=...`、`#group=...`、`#output=...`。
 - **聚焦常用目标**：内置 C#、TypeScript、JavaScript、GDScript 纯 C# 代码生成器与 `bin` / `json` 导出，完整保留全部数据校验器与 `schema-json` / `--errorFormat json` 机器可读诊断。
@@ -76,7 +77,7 @@
 ### 基本用法
 
 ```bash
-# 最简零配置：导出当前目录数据为 C# + 二进制
+# 导出 Data 目录中的配置表为 C# + 二进制
 luban --dataDir ./Data -c cs-bin -d bin -x outputCodeDir=gen/cs -x outputDataDir=gen/bin
 
 # 指定客户端目标、自定义命名空间与管理类
@@ -134,13 +135,13 @@ luban --dataDir ./Data -f --strict --errorFormat json
 环境要求：**.NET 10 SDK** + 对应平台原生 C++ 链接器（Windows 需 Visual Studio C++ Build Tools，Linux 需 `clang` / `zlib1g-dev`，macOS 需 Xcode CLT）。
 
 ```bash
-# Windows (x64) -> src/Luban/bin/Release/net10.0/win-x64/publish/luban.exe
+# Windows (x64) -> src/Luban/bin/Release/net10.0/win-x64/publish/ (含 luban.exe 与两份说明文档)
 dotnet publish src/Luban/Luban.csproj -c Release -r win-x64
 
-# Linux (x64) -> src/Luban/bin/Release/net10.0/linux-x64/publish/luban
+# Linux (x64) -> src/Luban/bin/Release/net10.0/linux-x64/publish/ (含 luban 与两份说明文档)
 dotnet publish src/Luban/Luban.csproj -c Release -r linux-x64
 
-# macOS (arm64) -> src/Luban/bin/Release/net10.0/osx-arm64/publish/luban
+# macOS (arm64) -> src/Luban/bin/Release/net10.0/osx-arm64/publish/ (含 luban 与两份说明文档)
 dotnet publish src/Luban/Luban.csproj -c Release -r osx-arm64
 ```
 
