@@ -20,7 +20,7 @@ luban --dataDir Data -t all -c schema-json -x outputCodeDir=Gen/Schema
 luban --dataDir Data -t all -f --strict --errorFormat json
 ```
 
-**生成客户端 C# 代码和二进制数据。** 下例使用默认命名空间 `cfg` 和管理类 `Tables`。示例表会生成 `Gen/Code/Item.cs`、`Gen/Code/TbItem.cs` 和 `Gen/Data/tbitem.bytes` 等文件。
+**生成客户端 C# 代码和二进制数据。** 下例使用默认命名空间 `cfg` 和管理类 `Tables`。示例表会生成 `Gen/Code/Item.cs`、`Gen/Code/TbItem.cs` 和 `Gen/Data/tbitem.bin` 等文件。
 
 ```bash
 luban --dataDir Data -t client -c cs-bin -d bin -x outputCodeDir=Gen/Code -x outputDataDir=Gen/Data
@@ -36,7 +36,17 @@ luban --dataDir Data -t client -c cs-bin -d bin -x outputCodeDir=Gen/Code -x out
 | JSON 加载 | `cs-simple-json`、`cs-dotnet-json`、`cs-newtonsoft-json`、`typescript-json`、`javascript-json`、`gdscript-json` | `json` |
 | 查看表结构 | `schema-json` | 省略 |
 
-还可选择代码目标 `cs-editor-json` 和数据目标 `bin-offset`、`json2`、`json-convert`。用 `--topModule` 设置命名空间，用 `--manager` 设置管理类名。
+**数据文件的后缀和排版**
+
+- `-d bin` 默认使用 `.bin`。例如 `TbItem` 输出为 `tbitem.bin`。指定 `-x bin.fileExt=bytes` 或 `-x bin.fileExt=.bytes` 可生成 `tbitem.bytes`。后缀不会改变二进制编码。第 6 节加载函数收到的文件名不含后缀，请按实际设置拼接。
+- `-d json` 默认使用紧凑排版，例如 `[{"id":1,"name":"木剑"}]`。指定 `-x json.compact=false` 可生成带缩进的 JSON。此选项仅影响表数据。
+
+```bash
+luban --dataDir Data -t all -c cs-bin -d bin -x bin.fileExt=bytes -x outputCodeDir=Gen/Bytes/Code -x outputDataDir=Gen/Bytes/Data
+luban --dataDir Data -t all -c gdscript-json -d json -x json.compact=false -x outputCodeDir=Gen/Gd/Code -x outputDataDir=Gen/Gd/Data
+```
+
+还可选择代码目标 `cs-editor-json`。用 `--topModule` 设置命名空间，用 `--manager` 设置管理类名。
 
 `-t` 可选 `all`、`client`（c）、`server`（s）、`editor`（e）。使用 `-g` 指定分组，例如 `-t custom -g c,s`。
 
@@ -169,7 +179,7 @@ app_title,string,应用标题,Demo
 
 | 目标 | 加载示例 |
 | :--- | :--- |
-| **C# (`cs-bin`)** | `var tables = new cfg.Tables(f => new Luban.ByteBuf(File.ReadAllBytes($"{dir}/{f}.bytes")));` |
+| **C# (`cs-bin`)** | `var tables = new cfg.Tables(f => new Luban.ByteBuf(File.ReadAllBytes($"{dir}/{f}.bin")));` |
 | **C# (`cs-simple-json`)** | `var tables = new cfg.Tables(f => Luban.SimpleJSON.JSON.Parse(File.ReadAllText($"{dir}/{f}.json")));` |
 | **C# (`cs-dotnet-json`)** | `var tables = new cfg.Tables(f => JsonDocument.Parse(File.ReadAllText($"{dir}/{f}.json")).RootElement);` |
 | **TypeScript / JS (`*-bin`)** | `const tables = new Tables(f => new ByteBuf(loadBytes(f)));` |
@@ -188,7 +198,7 @@ app_title,string,应用标题,Demo
 
 ```csharp
 var tables = new cfg.Tables(
-    file => new Luban.ByteBuf(File.ReadAllBytes($"{dir}/{file}.bytes")),
+    file => new Luban.ByteBuf(File.ReadAllBytes($"{dir}/{file}.bin")),
     lazy: true);
 var item = tables.TbItem.Get(1001);       // 首次读取物品表
 tables.Load(nameof(cfg.Tables.TbShop));   // 提前加载商店表
@@ -231,7 +241,7 @@ tables.unload_all()
 
 `typescript-bin` 和 `javascript-bin` 会把 `ByteBuf` 写进生成的模块。升级后重新生成代码，从同一个模块导入 `ByteBuf` 与 `Tables`。使用原生 ES 模块的 JS 项目可写 `import { ByteBuf, Tables } from './schema.js'`。
 
-如果平台通过异步接口获取资源，可以先把所需的二进制文件及其依赖放入缓存，再同步读表。以下示例对应默认文件名 `tbitem.bytes`。
+如果平台通过异步接口获取资源，可以先把所需的二进制文件及其依赖放入缓存，再同步读表。以下示例对应默认文件名 `tbitem.bin`。
 
 ```js
 import { ByteBuf, Tables } from './schema.js'
@@ -239,7 +249,7 @@ import { ByteBuf, Tables } from './schema.js'
 export function createTables(files) {
     // files 为 Map，键为文件名，值为原始二进制数据。
     return new Tables(name => {
-        const bytes = files.get(name + '.bytes')
+        const bytes = files.get(name + '.bin')
         if (!bytes) throw new Error('配置尚未就绪 ' + name)
         return new ByteBuf(bytes)
     }, true)

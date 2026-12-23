@@ -580,7 +580,7 @@ internal static class Program
               -c, --codeTarget <names>    cs-bin, cs-simple-json, cs-dotnet-json, cs-newtonsoft-json,
                                           cs-editor-json, typescript-bin, typescript-json,
                                           javascript-bin, javascript-json, gdscript-json, schema-json
-              -d, --dataTarget <names>    bin, bin-offset, json, json2, json-convert
+              -d, --dataTarget <names>    bin (.bin) or json (compact .json)
               -f, --forceLoadTableDatas   force load table datas when no dataTarget
               -i, --includeTag <tags>     include tag
               -e, --excludeTag <tags>     exclude tag
@@ -591,6 +591,8 @@ internal static class Program
               --locale <en|zh>            locale for error/warning messages
               --errorFormat <text|json>   error output format (default: text)
               -x, --xargs <k=v>           extra args like -x outputCodeDir=... -x outputDataDir=...
+                                          -x bin.fileExt=bytes changes the binary suffix to .bytes
+                                          -x json.compact=false enables indented JSON
               -v, --verbose               verbose logging
               -h, --help                  show help
             """);

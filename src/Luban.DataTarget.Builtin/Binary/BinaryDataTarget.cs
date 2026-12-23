@@ -29,7 +29,7 @@ public class BinaryDataTarget : DataTargetBase
 {
     public override string Name => "bin";
 
-    protected override string DefaultOutputFileExt => "bytes";
+    protected override string DefaultOutputFileExt => "bin";
 
     private void WriteList(DefTable table, List<Record> datas, ByteBuf x)
     {

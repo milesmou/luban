@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 using Luban.Defs;
+using Luban.Diagnostics;
 using Luban.Utils;
 using System.Text;
 
@@ -67,7 +68,11 @@ public abstract class DataTargetBase : IDataTarget
         {
             if (!string.IsNullOrWhiteSpace(optionExt))
             {
-                ext = optionExt;
+                ext = optionExt.Trim().TrimStart('.');
+                if (ext.Length == 0 || ext.IndexOfAny(['/', '\\', ':']) >= 0)
+                {
+                    throw new LubanException("error.cli.invalid_xargs", $"{namespaze}.{optionName}={optionExt}");
+                }
             }
         }
         return ext;

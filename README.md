@@ -34,7 +34,7 @@
 | 类别 | 内置支持 |
 | :--- | :--- |
 | **代码生成 (`-c`)** | `cs-bin`, `cs-simple-json`, `cs-dotnet-json`, `cs-newtonsoft-json`, `cs-editor-json`, `typescript-bin`, `typescript-json`, `javascript-bin`, `javascript-json`, `gdscript-json`, `schema-json` |
-| **数据导出 (`-d`)** | `bin`, `bin-offset`, `json`, `json2`, `json-convert` |
+| **数据导出 (`-d`)** | `bin`（默认 `.bin`）、`json`（默认紧凑 `.json`） |
 | **数据源 & Schema** | `.xlsx`（OpenXML）、`.csv`（强制 UTF-8，固定 `,` 分隔） |
 | **数据校验器** | `ref`, `range`, `set`, `size`, `index`, `regex`, `not-default`, `path` |
 
@@ -77,6 +77,11 @@
 ---
 
 ## 快速上手
+
+### 数据导出选项
+
+- `-d bin` 默认生成 `.bin`。原项目使用 `.bytes` 时追加 `-x bin.fileExt=bytes`，自定义后缀也可带前导点。加载代码中的文件后缀应与导出设置一致。
+- `-d json` 默认生成紧凑的 `.json` 数组。追加 `-x json.compact=false` 可启用换行和缩进。
 
 ### 基本用法
 
@@ -160,7 +165,7 @@ dotnet publish src/Luban/Luban.csproj -c Release -r osx-arm64
 | `luban-win-x64.zip` | `luban.exe` |
 | `luban-osx-arm64.zip` | `luban` |
 
-每个压缩包根目录还包含 `Agent使用说明文档.md` 和 `数据表配置说明文档.md`。手动运行默认只上传构建产物。填写已有的 `v` 开头标签可为该标签补发 Release。ARM64 Runner 不可用时，勾选 `intel_mac` 可由 Intel Mac 交叉编译 ARM64 程序，此时用架构和签名检查代替 macOS 启动测试。
+每个压缩包根目录还包含 `Agent使用说明文档.md` 和 `数据表配置说明文档.md`。手动运行默认只上传构建产物。填写已有的 `v` 开头标签可为该标签补发 Release。若 Release 已存在，工作流会替换两个同名压缩包，保留发布说明和其他附件。ARM64 Runner 不可用时，勾选 `intel_mac` 可由 Intel Mac 交叉编译 ARM64 程序，此时用架构和签名检查代替 macOS 启动测试。
 
 ## 致谢与许可
 

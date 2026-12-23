@@ -74,10 +74,7 @@ public static class BuiltinPluginRegistry
         cb.RegisterBehaviour<DataExporterAttribute>("null", () => new NullDataExporter());
 
         cb.RegisterBehaviour<DataTargetAttribute>("bin", () => new BinaryDataTarget());
-        cb.RegisterBehaviour<DataTargetAttribute>("bin-offset", () => new BinaryRecordOffsetDataTarget());
         cb.RegisterBehaviour<DataTargetAttribute>("json", () => new JsonDataTarget());
-        cb.RegisterBehaviour<DataTargetAttribute>("json2", () => new Json2DataTarget());
-        cb.RegisterBehaviour<DataTargetAttribute>("json-convert", () => new JsonConvertTarget());
 
         // Validators
         cb.RegisterBehaviour<ValidatorAttribute>("index", () => new IndexValidator());

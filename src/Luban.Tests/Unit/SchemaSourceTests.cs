@@ -49,17 +49,16 @@ public class SchemaSourceTests
         Directory.CreateDirectory(configDir);
         try
         {
-            string abs = Path.Combine(configDir, "Defines", "bean.xml");
+            string abs = Path.Combine(configDir, "Defines", "__beans__.csv");
             Directory.CreateDirectory(Path.GetDirectoryName(abs)!);
-            File.WriteAllText(abs, "<module/>");
 
             var config = new LubanConfig { ConfigDir = configDir };
-            using var scope = PipelineScope.Create(new Dictionary<string, string>(), scanPluginAssemblies: false);
+            using var scope = PipelineScope.Create(new Dictionary<string, string>(), registerModules: false);
             using (scope.Enter())
             {
                 scope.Config = config;
                 var source = SchemaSource.Create(abs);
-                Assert.Equal("Defines/bean.xml", source.File);
+                Assert.Equal("Defines/__beans__.csv", source.File);
                 Assert.Null(source.Sheet);
             }
         }

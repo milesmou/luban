@@ -1,39 +1,32 @@
-# Luban test suite
+# NativeAOT Lite tests
 
-Self-contained fixtures and goldens for `src/Luban.Tests`.
+Run from the repository root with the .NET 10 SDK.
 
-## Layout
-
-- `fixtures/` — input schemas and source data (prefer text formats)
-- `golden/` — expected data-target outputs
-- `scripts/update-goldens.ps1` / `update-goldens.sh` — regenerate goldens via Luban CLI
-
-## Run
+## Build and unit tests
 
 ```bash
-dotnet test src/Luban.Tests/Luban.Tests.csproj
+dotnet build src/Luban.sln -c Release
+dotnet test src/Luban.Tests/Luban.Tests.csproj -c Release --no-build
 ```
 
-## Generated-code CI
+The solution contains the Lite CLI, its nine dependencies and the unit tests.
+The tests cover pipeline isolation, schema diagnostics, variant selection and safe integer limits.
 
-The .NET job builds the current generator, runs the data-target golden tests and
-generates fresh artifacts from `fixtures/smoke` and `fixtures/core`. Java and
-TypeScript use the latter to exercise polymorphism, singleton and indexed list
-tables, and read-only table access. Separate Linux jobs consume
-those artifacts with Java, Node.js (JS and TS), Go, Rust, C++, Dart, Python,
-PHP, Lua, protoc and flatc. The runtime sources come from the example repository
-at the revision in `.github/workflows/ci.yml`. The suite also checks CLI strict
-validation diagnostics, Agent queries and an MCP stdio request.
+## End-to-end tests
 
-To reproduce one group on Linux, build the generator, choose an empty output
-directory and run the corresponding toolchain with the same example revision:
+Install the NativeAOT build tools for the host platform, Python 3, Node.js,
+TypeScript (tsc) and Godot 4. Set GODOT to the executable path if it is not on PATH.
+The Linux CI workflow pins the TypeScript and Godot versions.
 
 ```bash
-dotnet build src/Luban/Luban.csproj -c Release
-python3 tests/codegen/generate.py src/Luban/bin/Release/net10.0/Luban.dll /tmp/luban-generated
-bash tests/codegen/verify.sh go /tmp/luban-generated ../luban_examples
+dotnet publish src/Luban/Luban.csproj -c Release -r linux-x64
+python3 tests/scripts/lazy_tables.py src/Luban/bin/Release/net10.0/linux-x64/publish/luban
 ```
 
-The workflow contains each group's setup, including the Gson jar for Java and
-the `/gen` import directory used by the Dart generator. Engine projects run
-outside this matrix.
+For Windows use win-x64 and pass the published luban.exe. For Apple Silicon use osx-arm64.
+The script creates isolated CSV fixtures, checks Schema export and strict validation,
+then runs generated C#, TypeScript, JavaScript and GDScript code. It tests eager
+and lazy loading, cache invalidation, failed reads and embedded binary decoding.
+
+The legacy fixtures, goldens and template-based integration sources are retained
+for reference only. The active C# runtime fixtures live in src/Luban.Tests/RuntimeSupport.

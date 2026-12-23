@@ -115,6 +115,10 @@ jobs:
           unzip -p luban-osx-arm64.zip luban > mac
           file win.exe | grep -E 'PE32\+.*x86-64'
           file mac | grep -E 'Mach-O 64-bit.*arm64'
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --generate-notes --title "Luban $TAG" \
-            luban-win-x64.zip luban-osx-arm64.zip
+          packages=(luban-win-x64.zip luban-osx-arm64.zip)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${packages[@]}"
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --verify-tag --generate-notes --title "Luban $TAG" "${packages[@]}"
+          fi

@@ -1,4 +1,5 @@
 """Run with Python 3, .NET 10, Node, tsc and Godot 4 against a published Luban."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -27,11 +28,41 @@ def generate():
     write("Data/#Beta.csv", "##var,id,alpha\n##type,int,int#ref=TbAlpha\n,1,1\n")
     write("Data/#Order.csv", "##var,id,shop\n##type,int,int#ref=TbShop\n,1,1\n")
     base = [exe, "--dataDir", "Data", "-t", "all"]
+    run(*base, "-c", "schema-json", "-x", "outputCodeDir=schema")
+    schema = json.loads((root / "schema/schema.json").read_text(encoding="utf-8-sig"))
+    assert "TbItem" in json.dumps(schema)
     run(*base, "-f", "--strict", "--errorFormat", "json")
     for lang in ["cs-bin", "typescript-bin", "javascript-bin", "gdscript-json"]:
         data = "json" if lang == "gdscript-json" else "bin"
         run(*base, "-c", lang, "-d", data, "-x", f"outputCodeDir={lang}/gen",
             "-x", f"outputDataDir={lang}/data")
+
+
+def check_data_formats():
+    base = [exe, "--dataDir", "Data", "-t", "all"]
+    default_bin = (root / "cs-bin/data/goods.bin").read_bytes()
+    compact = (root / "gdscript-json/data/goods.json").read_text(encoding="utf-8-sig")
+    assert compact == '[{"id":1,"price":21}]', compact
+    for suffix in ("bytes", ".bytes", "dat"):
+        run(*base, "-d", "bin", "-x", f"bin.fileExt={suffix}", "-x", "outputDataDir=custom")
+        output = root / "custom" / ("goods." + suffix.lstrip("."))
+        assert output.read_bytes() == default_bin
+    run(*base, "-d", "json", "-x", "json.compact=false", "-x", "outputDataDir=pretty")
+    pretty = (root / "pretty/goods.json").read_text(encoding="utf-8-sig")
+    assert "\n" in pretty and json.loads(pretty) == json.loads(compact)
+    for target in ("bin-offset", "json2", "json-convert"):
+        result = subprocess.run([*base, "-d", target, "-x", "outputDataDir=removed",
+                                 "--errorFormat", "json"], cwd=root, capture_output=True)
+        assert result.returncode == 1 and target in result.stderr.decode("utf-8"), result
+
+
+def check_diagnostics():
+    write("Invalid/#Invalid.csv", '##var,id,price\n##type,int,"int#range=[1,99]"\n,1,100\n')
+    result = subprocess.run([exe, "--dataDir", "Invalid", "-t", "all", "-f", "--strict",
+                             "--errorFormat", "json"], cwd=root, capture_output=True)
+    assert result.returncode == 1, result
+    report = json.loads(result.stderr)
+    assert report["ok"] is False and report["errors"][0]["category"] == "validation", report
 
 
 def csharp():
@@ -55,7 +86,7 @@ bool fail = false;
 Luban.ByteBuf Read(string file) {
     reads++;
     if (fail && file == "goods") throw new IOException();
-    return new Luban.ByteBuf(File.ReadAllBytes($"cs-bin/data/{file}.bytes"));
+    return new Luban.ByteBuf(File.ReadAllBytes($"cs-bin/data/{file}.bin"));
 }
 var eager = new Tables(Read);
 Check(reads == 5 && eager.TbOrder[1].Shop_Ref.Item_Ref.Price == 21);
@@ -97,13 +128,27 @@ def scripts():
         title = "Aé中文🌙" * 20 if i else ""
         rows.append(f",{i+1},{small},{num},{v},true,255,-1.25,3.125,{title},1|128|-2")
     write("Reader/#Probe.csv", "\n".join(rows) + "\n")
+    write("Reader/#Score.csv", "##var#mode=list#index=uid+stage,uid,stage,points\n"
+                               "##type,int,int,int\n,1,2,200\n")
     base = [exe, "--dataDir", "Reader", "-t", "all"]
     run(*base, "-f", "--strict", "--errorFormat", "json")
     for lang in ("typescript", "javascript"):
         run(*base, "-c", lang + "-bin", "-d", "bin", "-x", f"outputCodeDir={lang}-bin/probe",
             "-x", f"outputDataDir={lang}-bin/probeData")
+    write("typescript-bin/readonly.ts", """
+import { TbItem } from "./gen/schema"
+import { TbScore } from "./probe/schema"
+export function checkTypes(table: TbItem, scores: TbScore) {
+    // @ts-expect-error The public map has no mutators.
+    table.getDataMap().clear()
+    // @ts-expect-error The public list has no mutators.
+    table.getDataList().pop()
+    // @ts-expect-error List-mode tables also expose a read-only container.
+    scores.getDataList().splice(0, 1)
+}
+""")
     run(shutil.which("tsc.cmd") or "tsc", "--strict", "--target", "ES2017", "--lib", "ES2017",
-        "--module", "commonjs", "typescript-bin/gen/schema.ts", "typescript-bin/probe/schema.ts")
+        "--module", "commonjs", "typescript-bin/readonly.ts", "typescript-bin/probe/schema.ts")
     write("javascript-bin/package.json", '{"type":"module"}')
     write("test.mjs", """
 import assert from 'node:assert/strict';
@@ -113,11 +158,17 @@ for (const lang of ['javascript', 'typescript']) {
     const {Tables, ByteBuf} = await import('./' + lang + '-bin/gen/schema.js');
     const probe = await import('./' + lang + '-bin/probe/schema.js');
     const values = """ + str(values) + """;
-    const raw = fs.readFileSync(lang + '-bin/probeData/tbprobe.bytes');
+    const raw = fs.readFileSync(lang + '-bin/probeData/tbprobe.bin');
     const storage = new Uint8Array(raw.length + 10);
     storage.set(raw, 3);
     const input = new probe.ByteBuf(storage.subarray(3, 3 + raw.length));
-    const table = new probe.Tables(() => input).TbProbe;
+    const tables = new probe.Tables(file => file === 'tbprobe'
+        ? input : new probe.ByteBuf(fs.readFileSync(lang + '-bin/probeData/' + file + '.bin')));
+    const table = tables.TbProbe;
+    if (lang === 'typescript') {
+        assert.equal(tables.TbScore.get(1, 2).points, 200);
+        assert.throws(() => tables.TbScore.getDataList().pop(), TypeError);
+    }
     assert.equal(input.size, 0);
     for (const [i, v] of values.entries()) {
         const row = table.get(i + 1);
@@ -140,10 +191,14 @@ for (const lang of ['javascript', 'typescript']) {
     const read = file => {
         ++reads;
         if (fail && file === 'goods') throw Error('missing');
-        const bytes = fs.readFileSync(lang + '-bin/data/' + file + '.bytes');
+        const bytes = fs.readFileSync(lang + '-bin/data/' + file + '.bin');
         return new ByteBuf(new Uint8Array(bytes).buffer);
     };
     const eager = new Tables(read);
+    if (lang === 'typescript') {
+        assert.throws(() => eager.TbItem.getDataList().pop(), TypeError);
+        assert.throws(() => eager.TbItem.getDataMap().clear(), TypeError);
+    }
     assert.equal(reads, 5);
     assert.equal(eager.TbOrder.get(1).shop_ref.item_ref.price, 21);
     reads = 0;
@@ -210,6 +265,8 @@ func _initialize():
 with tempfile.TemporaryDirectory(prefix="luban-lazy-") as folder:
     root = Path(folder)
     generate()
+    check_data_formats()
+    check_diagnostics()
     csharp()
     scripts()
     godot()

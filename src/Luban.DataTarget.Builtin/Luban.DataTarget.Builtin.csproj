@@ -37,9 +37,4 @@
       <ProjectReference Include="..\Luban.DataLoader.Builtin\Luban.DataLoader.Builtin.csproj" />
     </ItemGroup>
 
-    <ItemGroup>
-      <Compile Remove="Xml\**" />
-      <Compile Remove="Yaml\**" />
-    </ItemGroup>
-
 </Project>

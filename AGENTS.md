@@ -30,8 +30,8 @@
    - **导出目标**：默认使用二进制方案 **`-d bin`** 搭配对应 `*-bin` 代码目标（如 `cs-bin`、`typescript-bin`、`javascript-bin`）；仅当目标语言仅支持 JSON（如 `gdscript-json`）或用户明确要求 JSON 导出时，才使用 `-d json` / `*-json`。
 3. **修改后必须闭环校验**：每次改动表结构或数据后，必须执行 `luban --dataDir <dir> -t all -f --strict --errorFormat json`，确认退出码为 `0` 后再产出代码与数据。
 4. **代码与数据目标必须成对匹配**：
-   - 二进制加载：`cs-bin` / `typescript-bin` / `javascript-bin` ↔ `-d bin`（或 `bin-offset`）
-   - JSON 加载：`cs-simple-json` / `cs-dotnet-json` / `cs-newtonsoft-json` / `typescript-json` / `javascript-json` / `gdscript-json` ↔ `-d json`（`json2` 为按主键对象化 JSON）
+   - 二进制加载：`cs-bin` / `typescript-bin` / `javascript-bin` ↔ `-d bin`
+   - JSON 加载：`cs-simple-json` / `cs-dotnet-json` / `cs-newtonsoft-json` / `typescript-json` / `javascript-json` / `gdscript-json` ↔ `-d json`
 5. **保持字段与类名不冲突**：Bean 中不得存在 PascalCase 后与自身 Bean 类名同名的字段（例如 `Score` 表不可包含 `score` 字段，否则 C# 编译报错）。
 
 ---
@@ -43,9 +43,11 @@
 | 类别 | 可选值 |
 | :--- | :--- |
 | 代码目标 (`-c`) | `cs-bin`, `cs-simple-json`, `cs-dotnet-json`, `cs-newtonsoft-json`, `cs-editor-json`, `typescript-bin`, `typescript-json`, `javascript-bin`, `javascript-json`, `gdscript-json`, `schema-json` |
-| 数据目标 (`-d`) | `bin`, `bin-offset`, `json`, `json2`, `json-convert` |
+| 数据目标 (`-d`) | `bin`（默认 `.bin`）、`json`（默认紧凑 `.json`） |
 | 内置 Target (`-t`) | `all`（默认，全分组）, `client`（`c`）, `server`（`s`）, `editor`（`e`）, 或任意自定义名配合 `-g` |
 | 默认配置 | `--dataDir .`、`--topModule cfg`、`--manager Tables`、默认分组 `c,s`（`e` 为可选组） |
+
+二进制数据默认使用 `.bin`，需要其他后缀时传入 `-x bin.fileExt=bytes` 等选项并同步调整加载路径。JSON 数据默认紧凑输出，可通过 `-x json.compact=false` 启用缩进。
 
 ### 2.2 标准 4 步工作流命令
 
@@ -196,10 +198,10 @@ CSV 无合并单元格，多列组**必须**使用 `[开头,,,,结尾]` 且首�
 
 | 目标 | 加载示例 |
 | :--- | :--- |
-| **C# (`cs-bin`)** | `var tables = new cfg.Tables(f => new Luban.ByteBuf(File.ReadAllBytes($"{dir}/{f}.bytes")));` |
+| **C# (`cs-bin`)** | `var tables = new cfg.Tables(f => new Luban.ByteBuf(File.ReadAllBytes($"{dir}/{f}.bin")));` |
 | **C# (`cs-simple-json`)** | `var tables = new cfg.Tables(f => Luban.SimpleJSON.JSON.Parse(File.ReadAllText($"{dir}/{f}.json")));` |
 | **C# (`cs-dotnet-json`)** | `var tables = new cfg.Tables(f => JsonDocument.Parse(File.ReadAllText($"{dir}/{f}.json")).RootElement);` |
-| **TypeScript (`typescript-bin`)** | `const tables = new Tables(f => new ByteBuf(fs.readFileSync(`${dir}/${f}.bytes`)));` |
+| **TypeScript (`typescript-bin`)** | `const tables = new Tables(f => new ByteBuf(fs.readFileSync(`${dir}/${f}.bin`)));` |
 | **TypeScript / JS (`*-json`)** | `const tables = new Tables(f => JSON.parse(fs.readFileSync(`${dir}/${f}.json`, 'utf8')));` |
 | **GDScript (`gdscript-json`)** | `var tables = Schema.CfgTables.new(func(f): return JSON.parse_string(FileAccess.get_file_as_string("%s/%s.json" % [dir, f])))` |
 
