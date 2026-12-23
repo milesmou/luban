@@ -1,64 +1,151 @@
-# Luban
+# Luban (NativeAOT Lite)
 
-![icon](docs/images/logo.png)
+[![license](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](./LICENSE)
 
-[![license](http://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://opensource.org/licenses/MIT) ![star](https://img.shields.io/github/stars/focus-creative-games/luban?style=flat-square)
+基于 [focus-creative-games/luban](https://github.com/focus-creative-games/luban) v5.2.0 深度精简改造的 **NativeAOT 单文件游戏配置工具**。
 
-**中文** | [English](./README_EN.md)
+去除运行时反射、Scriban 模板引擎与冗余依赖后，直接编译为 **~7 MB 单文件原生可执行程序 `luban`**（无需安装 .NET Runtime，无需外部模板和配置文件，毫秒级冷启动），开箱即用且对 AI Agent 工作流高度友好。
 
-luban是一个强大、易用、优雅、稳定的游戏配置解决方案。它设计目标为满足从小型到超大型游戏项目的简单到复杂的游戏配置工作流需求。
+> **主要面向 AI Agent 使用**：
+> - 仓库内 Agent 强制规范与完整操作手册：**[AGENTS.md](./AGENTS.md)**
+> - 可复制到业务项目的独立 Agent Skill 包：**[ai/skills/luban/SKILL.md](./ai/skills/luban/SKILL.md)**（接入说明见 [ai/README.md](./ai/README.md)）
 
-luban可以处理丰富的文件类型，支持主流的语言，可以生成多种导出格式，支持丰富的数据检验功能，具有良好的跨平台能力，并且生成极快。
-luban有清晰优雅的生成管线设计，支持良好的模块化和插件化，方便开发者进行二次开发。开发者很容易就能将luban适配到自己的配置格式，定制出满足项目要求的强大的配置工具。
-
-luban标准化了游戏配置开发工作流，可以极大提升策划和程序的工作效率。
-
-自 **5.0.0** 起，Luban 面向 AI Agent / IDE 提供 **AI Native** 能力：官方 Skills、机器可读 schema 与报错、`Luban.Agent` CLI，以及 MCP Server，让加表、查 schema、校验与生成可以稳定地交给 Agent 完成。
+---
 
 ## 核心特性
 
-- 丰富的源数据格式。支持excel族(csv,tsv,xls,xlsx,xlsm)、json、xml、yaml、lua等
-- 丰富的导出格式。 支持生成binary、json、bson、xml、lua、yaml等格式数据
-- 增强的excel格式。可以简洁地配置出像简单列表、子结构、结构列表，以及任意复杂的深层次的嵌套结构
-- 完备的类型系统。不仅能表达常见的规范行列表，由于**支持OOP类型继承**，能灵活优雅表达行为树、技能、剧情、副本之类复杂GamePlay数据
-- 支持多种的语言。内置支持生成c#、java、go、cpp、lua、python、javascript、typescript、rust、php、erlang、godot 等语言代码，同时还能通过protobuf之类消息方案支持其他语言
-- 支持主流的消息方案。 protobuf(schema + binary + json)、flatbuffers(schema + json)、msgpack(binary)
-- 强大的数据校验能力。ref引用检查、path资源路径、range范围检查等等
-- 完善的本地化支持
-- **AI Native（5.0.0+）**。官方 Agent Skills、`-c schema-json`、`--errorFormat json`、`Luban.Agent`（校验 / 查表 / describe）、`Luban.Mcp`（IDE 工具调用）
-- 支持所有主流的游戏引擎和平台。支持Unity、Unreal、Cocos2x、Godot、微信小游戏等
-- 良好的跨平台能力。能在Win,Linux,Mac平台良好运行。
-- 支持所有主流的热更新方案。hybridclr、ilruntime、{x,t,s}lua、puerts等
-- 生成的代码未调用任何反射接口，兼容[Obfuz](https://github.com/focus-creative-games/obfuz)、Obfuscator、Confuser、.Net Refactor等常见代码混淆和加固工具。
-- 清晰优雅的生成管线，很容易在luban基础上进行二次开发，定制出适合自己项目风格的配置工具。
+- **极小单文件 NativeAOT**：全静态编译、零反射、无外部 DLL/模板依赖（Windows `win-x64` 单个 `luban.exe` 约 **6.96 MB**），第三方 NuGet 依赖仅保留 `ExcelDataReader`。
+- **免 `luban.conf` 零配置**：内置默认分组与目标（`all` / `client` / `server` / `editor`），所有配置均可通过默认值 + 命令行参数控制。
+- **表头自描述，免维护 `__tables__`**：
+  - `.xlsx`：自动按工作表（Sheet）独立成表，直接使用 Sheet 名作为表名，多 Sheet 不再合并为同一张表。
+  - `.csv`：支持 `#表名[-注释].csv` 自动导入，强制 **UTF-8** 编码校验，彻底杜绝 GBK/ANSI 乱码隐患。
+  - 支持在 A1 单元格直接声明 `#mode=one|list|map`、`#index=...`、`#group=...`、`#output=...`。
+- **聚焦常用目标**：内置 C#、TypeScript、JavaScript、GDScript 纯 C# 代码生成器与 `bin` / `json` 导出，完整保留全部数据校验器与 `schema-json` / `--errorFormat json` 机器可读诊断。
 
-## 文档
+---
 
-- [官方文档](https://www.datable.cn/docs/intro)
-- [快速上手](https://www.datable.cn/docs/guide/install)
-- [AI 支持（Skills / Agent / MCP / schema-json）](https://www.datable.cn/docs/ai/overview)
-- **示例项目** ([github](https://github.com/focus-creative-games/luban_examples)) ([gitee](https://gitee.com/focus-creative-games/luban_examples))
+## 支持范围
 
-仓库内 AI 资源见 [`ai/`](./ai/README.md)。
+| 类别 | 内置支持 |
+| :--- | :--- |
+| **代码生成 (`-c`)** | `cs-bin`, `cs-simple-json`, `cs-dotnet-json`, `cs-newtonsoft-json`, `cs-editor-json`, `typescript-bin`, `typescript-json`, `javascript-bin`, `javascript-json`, `gdscript-json`, `schema-json` |
+| **数据导出 (`-d`)** | `bin`, `bin-offset`, `json`, `json2`, `json-convert` |
+| **数据源 & Schema** | `.xlsx`（OpenXML）、`.csv`（强制 UTF-8，固定 `,` 分隔） |
+| **数据校验器** | `ref`, `range`, `set`, `size`, `index`, `regex`, `not-default`, `path` |
 
-## 开发者：运行测试
+---
 
-构建和测试 Luban 需要 .NET 10 SDK。主仓自带 xUnit 集成测试（不依赖外部 `luban_examples`）：
+## 自动收集与命名规则
+
+运行 `luban --dataDir <dir>` 时，会自动扫描 `<dataDir>`：
+
+### 1. `.xlsx` 文件（按 Sheet 独立成表）
+- 扫描所有未被忽略的 `.xlsx` 文件（文件名无需 `#` 前缀），每个有效 Sheet 独立生成一张表。
+- **自动忽略**：
+  - 任意一级目录名、文件名或 Sheet 名以 `.`、`_`、`~` 开头；
+  - Sheet 名以 `#` 开头；
+  - Sheet 的 `A1` 单元格不以 `##` 开头。
+- **命名映射**：Sheet 名默认匹配 `^([a-zA-Z0-9._]+)(-.*)?$`（支持 `Item`、`Item-道具表`、`battle.Skill-技能表`；若已含 `Tb` 前缀如 `TbItem` 会自动去重，不生成 `TbTbItem`）。子目录名会自动拼入命名空间。
+
+### 2. `.csv` 文件（按文件名规则成表）
+- 匹配默认正则 `#([a-zA-Z0-9-._]+)(-.*)?$`（如 `#Item.csv`、`#Item-道具表.csv`、`battle/#Skill.csv`），且 `A1` 必须以 `##` 开头。
+- **强制 UTF-8**：无 BOM 或带 BOM 的 UTF-8 均支持；遇到 GBK、UTF-16 等非 UTF-8 文件将直接报错拦截。
+
+### 3. A1 单元格表级自描述元信息（`.xlsx` / `.csv` 通用）
+自动导入的表默认为 `mode=map`（以第一列为主键），可在 `A1` 用 `#key=value` 覆盖：
+
+- **纵表单例表**（适合全局配置）：
+  ```csv
+  ##column#mode=one,##type,##,
+  max_level,int,最大等级,100
+  init_gold,int,初始金币,500
+  app_title,string,标题,Demo
+  ```
+- **横表单例表**：`##var#mode=one,version,debug_mode`
+- **联合索引列表表**：`##var#mode=list#index=uid+stage,uid,stage,points`
+- **表级分组**：`##var#group=c` 或 `##var#group=c|s`
+- **自定义输出文件名**：`##var#output=custom_name`
+
+### 4. 可选全局 Schema 表
+当项目需要跨表复用的自定义 `bean`、多态继承或强类型 `enum` 时，可在 `<dataDir>` 或 `<dataDir>/Defines` 下放置 `__enums__.xlsx/.csv`、`__beans__.xlsx/.csv`、`__tables__.xlsx/.csv`，工具会自动发现加载（也可通过 `--enumSchema` / `--beanSchema` / `--tableSchema` 显式指定）。
+
+---
+
+## 快速上手
+
+### 基本用法
 
 ```bash
-dotnet test src/Luban.Tests/Luban.Tests.csproj
+# 最简零配置：导出当前目录数据为 C# + 二进制
+luban --dataDir ./Data -c cs-bin -d bin -x outputCodeDir=gen/cs -x outputDataDir=gen/bin
+
+# 指定客户端目标、自定义命名空间与管理类
+luban --dataDir ./Data -t client --topModule mygame --manager GameTables \
+  -c cs-bin -d bin \
+  -x outputCodeDir=gen/cs -x outputDataDir=gen/bin
+
+# 多语言 + 多格式并发导出（多目标时请按目标名区分输出目录）
+luban --dataDir ./Data -t all \
+  -c cs-bin -c typescript-bin -c javascript-json -c gdscript-json \
+  -d bin -d json \
+  -x cs-bin.outputCodeDir=out/cs \
+  -x typescript-bin.outputCodeDir=out/ts \
+  -x javascript-json.outputCodeDir=out/js \
+  -x gdscript-json.outputCodeDir=out/gd \
+  -x bin.outputDataDir=out/bin \
+  -x json.outputDataDir=out/json
+
+# 仅执行严格校验并输出 JSON 诊断报告（CI / Agent 推荐）
+luban --dataDir ./Data -f --strict --errorFormat json
 ```
 
-- 夹具与期望输出：`tests/fixtures/`、`tests/golden/`
-- 刷新 golden（改导出行为后）：`pwsh tests/scripts/update-goldens.ps1` 或 `bash tests/scripts/update-goldens.sh`
-- 也可在跑测试时设置环境变量 `LUBAN_UPDATE_GOLDEN=1` 就地更新 golden
+### 命令行参数一览
 
-## 支持与联系
+| 参数 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `--dataDir <dir>` | `.` | 数据源根目录 |
+| `-t, --target <name>` | `all` | 导出目标：`all` / `client`(`c`) / `server`(`s`) / `editor`(`e`) 或自定义名 |
+| `--topModule <ns>` | `cfg` | 顶级命名空间（传 `""` 为无命名空间） |
+| `--manager <name>` | `Tables` | 根表管理类名 |
+| `-g, --group <g1,g2>` | 按 target 映射 | 覆盖当前目标导出的分组 |
+| `--defineGroup <specs>` | `c,s,e:optional` | 自定义可用分组（`:optional` 表示非默认组） |
+| `--tableSchema <files>` | 自动发现 | 显式指定表定义 `.xlsx`/`.csv` |
+| `--beanSchema <files>` | 自动发现 | 显式指定 Bean 定义 `.xlsx`/`.csv` |
+| `--enumSchema <files>` | 自动发现 | 显式指定枚举定义 `.xlsx`/`.csv` |
+| `-c, --codeTarget <names>` | - | 代码生成目标（可重复传入） |
+| `-d, --dataTarget <names>` | - | 数据导出目标（可重复传入） |
+| `-f, --forceLoadTableDatas` | `false` | 无 `-d` 时强制加载数据并执行校验 |
+| `-i, --includeTag <tags>` | - | 仅导出包含指定标签的记录 |
+| `-e, --excludeTag <tags>` | - | 排除包含指定标签的记录 |
+| `--variant <k=v>` | - | 字段/表变体设置 |
+| `-o, --outputTable <names>` | - | 仅导出指定表 |
+| `--timeZone <tz>` | 系统默认 | `datetime` 时区（如 `Asia/Shanghai`） |
+| `--strict` | `false` | 数据校验失败时返回非 0 退出码 |
+| `--locale <en\|zh>` | 系统语言 | 错误/警告消息语言 |
+| `--errorFormat <text\|json>` | `text` | 错误输出格式（`json` 面向 CI / AI Agent） |
+| `-x, --xargs <k=v>` | - | 扩展选项（如 `outputCodeDir=...`、`pathValidator.rootDir=...`、`tableImporter.filePattern=...`） |
+| `-v, --verbose` | `false` | 输出 Debug 级别日志 |
+| `-h, --help` / `--version` | - | 查看帮助 / 版本信息 |
 
-- QQ群: 692890842 （Luban开发交流群）
-- discord: <https://discord.gg/dGY4zzGMJ4>
-- 邮箱: <luban@code-philosophy.com>
+---
 
-## license
+## 从源码构建 NativeAOT 单文件
 
-Luban is licensed under the [MIT](https://github.com/focus-creative-games/luban/blob/main/LICENSE) license
+环境要求：**.NET 10 SDK** + 对应平台原生 C++ 链接器（Windows 需 Visual Studio C++ Build Tools，Linux 需 `clang` / `zlib1g-dev`，macOS 需 Xcode CLT）。
+
+```bash
+# Windows (x64) -> src/Luban/bin/Release/net10.0/win-x64/publish/luban.exe
+dotnet publish src/Luban/Luban.csproj -c Release -r win-x64
+
+# Linux (x64) -> src/Luban/bin/Release/net10.0/linux-x64/publish/luban
+dotnet publish src/Luban/Luban.csproj -c Release -r linux-x64
+
+# macOS (arm64) -> src/Luban/bin/Release/net10.0/osx-arm64/publish/luban
+dotnet publish src/Luban/Luban.csproj -c Release -r osx-arm64
+```
+
+---
+
+## 致谢与许可
+
+本项目衍生自 Code Philosophy 的开源项目 [Luban](https://github.com/focus-creative-games/luban)，遵循 [MIT License](./LICENSE)。
