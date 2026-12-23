@@ -23,7 +23,6 @@ using Luban.CodeFormat;
 using Luban.CodeFormat.CodeStyles;
 using Luban.Defs;
 using Luban.Utils;
-using System.Reflection;
 using System.Text;
 
 namespace Luban.CodeTarget;
@@ -214,7 +213,7 @@ public abstract class CodeTargetBase : ICodeTarget
         }
     }
 
-    public string Name => GetType().GetCustomAttribute<CodeTargetAttribute>().Name;
+    public abstract string Name { get; }
 
     public abstract string FileHeader { get; }
 

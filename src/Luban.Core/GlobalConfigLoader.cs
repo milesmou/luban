@@ -21,6 +21,7 @@
 using Luban.Diagnostics;
 using Luban.RawDefs;
 using Luban.Schema;
+using Luban.Serialization;
 using Luban.Utils;
 using System.Text;
 using System.Text.Json;
@@ -39,21 +40,21 @@ public class GlobalConfigLoader : IConfigLoader
     }
 
 
-    private class Group
+    internal class Group
     {
         public List<string> Names { get; set; }
 
         public bool Default { get; set; }
     }
 
-    private class SchemaFile
+    internal class SchemaFile
     {
         public string FileName { get; set; }
 
         public string Type { get; set; }
     }
 
-    private class Target
+    internal class Target
     {
         public string Name { get; set; }
 
@@ -64,7 +65,7 @@ public class GlobalConfigLoader : IConfigLoader
         public string TopModule { get; set; }
     }
 
-    private class LubanConf
+    internal class LubanConf
     {
         public List<Group> Groups { get; set; }
 
@@ -82,13 +83,7 @@ public class GlobalConfigLoader : IConfigLoader
         s_logger.Debug("load config file:{}", fileName);
         _curDir = Directory.GetParent(fileName).FullName;
 
-        var options = new JsonSerializerOptions
-        {
-            PropertyNameCaseInsensitive = true,
-            AllowTrailingCommas = true,
-            ReadCommentHandling = JsonCommentHandling.Skip,
-        };
-        var globalConf = JsonSerializer.Deserialize<LubanConf>(File.ReadAllText(fileName, Encoding.UTF8), options);
+        var globalConf = JsonSerializer.Deserialize(File.ReadAllText(fileName, Encoding.UTF8), LubanInputJsonContext.Default.LubanConf);
 
         var configFileName = Path.GetFileName(fileName);
         var dataInputDir = Path.Combine(_curDir, globalConf.DataDir);

@@ -20,11 +20,10 @@
 
 using Luban.CSharp.TypeVisitors;
 using Luban.Types;
-using Scriban.Runtime;
 
 namespace Luban.CSharp.TemplateExtensions;
 
-public class CsharpBinTemplateExtension : ScriptObject
+public static class CsharpBinTemplateExtension
 {
     public static string Deserialize(string bufName, string fieldName, TType type)
     {

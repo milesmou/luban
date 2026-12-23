@@ -20,11 +20,10 @@
 
 using Luban.Defs;
 using Luban.Utils;
-using Scriban.Runtime;
 
 namespace Luban.Javascript.TemplateExtensions;
 
-public class JavascriptCommonTemplateExtension : ScriptObject
+public static class JavascriptCommonTemplateExtension
 {
 
     public static string FullName(DefTypeBase bean)

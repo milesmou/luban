@@ -23,6 +23,7 @@ namespace Luban.OutputSaver;
 [OutputSaver("null")]
 public class NullSaver : OutputSaverBase
 {
+    public override string Name => "null";
     public override void Save(OutputFileManifest outputFileManifest)
     {
 

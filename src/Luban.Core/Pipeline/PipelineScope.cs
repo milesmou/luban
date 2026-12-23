@@ -19,6 +19,7 @@
 // SOFTWARE.
 
 using Luban.CodeFormat;
+using Luban.CodeFormat.NamingConventionFormatters;
 using Luban.CodeTarget;
 using Luban.CustomBehaviour;
 using Luban.DataLoader;
@@ -27,9 +28,7 @@ using Luban.L10N;
 using Luban.OutputSaver;
 using Luban.PostProcess;
 using Luban.Schema;
-using Luban.Tmpl;
 using Luban.Validator;
-using System.Reflection;
 
 namespace Luban.Pipeline;
 
@@ -41,9 +40,8 @@ namespace Luban.Pipeline;
 /// </summary>
 public sealed class PipelineScope : IDisposable
 {
-    private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
-
     private static readonly AsyncLocal<PipelineScope> s_current = new();
+    private static readonly List<Action<PipelineScope>> s_moduleRegistrars = new();
 
     // Per async-flow so concurrent code targets under the same scope do not overwrite each other.
     private readonly AsyncLocal<ICodeTarget> _currentCodeTarget = new();
@@ -56,6 +54,17 @@ public sealed class PipelineScope : IDisposable
             "No active PipelineScope. Wrap the run with PipelineScope.Create() and Enter().");
 
     public static bool HasCurrent => s_current.Value != null;
+
+    public static void RegisterModuleRegistrar(Action<PipelineScope> registrar)
+    {
+        lock (s_moduleRegistrars)
+        {
+            if (!s_moduleRegistrars.Contains(registrar))
+            {
+                s_moduleRegistrars.Add(registrar);
+            }
+        }
+    }
 
     public EnvManager Env { get; }
 
@@ -76,8 +85,6 @@ public sealed class PipelineScope : IDisposable
     }
 
     public CustomBehaviourManager CustomBehaviour { get; }
-
-    public TemplateManager Templates { get; }
 
     public SchemaManager Schema { get; }
 
@@ -103,7 +110,6 @@ public sealed class PipelineScope : IDisposable
     {
         Env = new EnvManager(options ?? new Dictionary<string, string>());
         CustomBehaviour = new CustomBehaviourManager();
-        Templates = new TemplateManager();
         Schema = new SchemaManager();
         CodeFormat = new CodeFormatManager();
         CodeTargets = new CodeTargetManager();
@@ -116,25 +122,17 @@ public sealed class PipelineScope : IDisposable
         Validators = new ValidatorManager();
     }
 
-    /// <summary>
-    /// Create a scope, initialize managers, and scan plugin assemblies (same as the old SimpleLauncher.Start).
-    /// The returned scope is not entered; call <see cref="Enter"/> before running a pipeline.
-    /// </summary>
     public static PipelineScope Create(Dictionary<string, string> options)
     {
-        return Create(options, scanPluginAssemblies: true);
+        return Create(options, registerModules: true);
     }
 
-    /// <param name="scanPluginAssemblies">
-    /// When true, load extra Luban*.dll from the app directory before scanning.
-    /// Already-loaded assemblies marked with <see cref="RegisterBehaviourAttribute"/> are always scanned.
-    /// </param>
-    public static PipelineScope Create(Dictionary<string, string> options, bool scanPluginAssemblies)
+    public static PipelineScope Create(Dictionary<string, string> options, bool registerModules)
     {
         var scope = new PipelineScope(options);
         using (scope.Enter())
         {
-            scope.Initialize(scanPluginAssemblies);
+            scope.Initialize(registerModules);
         }
         return scope;
     }
@@ -184,16 +182,9 @@ public sealed class PipelineScope : IDisposable
         }
     }
 
-    public void ScanRegisterAssembly(Assembly assembly)
-    {
-        CustomBehaviour.ScanRegisterBehaviour(assembly);
-        Schema.ScanRegisterAll(assembly);
-    }
-
-    private void Initialize(bool scanPluginAssemblies)
+    private void Initialize(bool registerModules)
     {
         Schema.Init();
-        Templates.Init();
         CodeFormat.Init();
         CodeTargets.Init();
         PostProcesses.Init();
@@ -205,37 +196,35 @@ public sealed class PipelineScope : IDisposable
         L10N.Init();
         CustomBehaviour.Init();
 
-        if (scanPluginAssemblies)
+        RegisterCoreBehaviours();
+
+        if (registerModules)
         {
-            LoadPluginAssemblies();
+            Action<PipelineScope>[] registrars;
+            lock (s_moduleRegistrars)
+            {
+                registrars = s_moduleRegistrars.ToArray();
+            }
+            foreach (var registrar in registrars)
+            {
+                registrar(this);
+            }
         }
-        ScanLoadedBehaviourAssemblies();
 
         CodeFormat.PostInit();
     }
 
-    private void LoadPluginAssemblies()
+    private void RegisterCoreBehaviours()
     {
-        string dllDir = Path.GetDirectoryName(AppContext.BaseDirectory);
-        foreach (var dllFile in Directory.GetFiles(dllDir, "*.dll", SearchOption.TopDirectoryOnly))
-        {
-            string dllName = Path.GetFileNameWithoutExtension(dllFile);
-            if (dllName.Contains("Luban") && AppDomain.CurrentDomain.GetAssemblies().All(a => a.GetName().Name != dllName))
-            {
-                s_logger.Trace("load dll:{dll}", dllFile);
-                Assembly.Load(dllName);
-            }
-        }
-    }
+        CustomBehaviour.RegisterBehaviour<NamingConventionAttribute>("camel", () => new CamelCaseFormatter());
+        CustomBehaviour.RegisterBehaviour<NamingConventionAttribute>("none", () => new NoneFormatter());
+        CustomBehaviour.RegisterBehaviour<NamingConventionAttribute>("pascal", () => new PascalCaseFormatter());
+        CustomBehaviour.RegisterBehaviour<NamingConventionAttribute>("snake", () => new SnakeCaseFormatter());
+        CustomBehaviour.RegisterBehaviour<NamingConventionAttribute>("upper", () => new UpperCaseFormatter());
 
-    private void ScanLoadedBehaviourAssemblies()
-    {
-        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
-        {
-            if (assembly.GetCustomAttribute<RegisterBehaviourAttribute>() != null)
-            {
-                ScanRegisterAssembly(assembly);
-            }
-        }
+        CustomBehaviour.RegisterBehaviour<CodeTargetAttribute>("schema-json", () => new SchemaJsonCodeTarget());
+        CustomBehaviour.RegisterBehaviour<OutputSaverAttribute>("local", () => new LocalFileSaver());
+        CustomBehaviour.RegisterBehaviour<OutputSaverAttribute>("null", () => new NullSaver());
+        CustomBehaviour.RegisterBehaviour<PipelineAttribute>("default", () => new DefaultPipeline());
     }
 }

@@ -20,7 +20,6 @@
 
 using Luban.Defs;
 using Luban.Utils;
-using System.Reflection;
 using System.Text;
 
 namespace Luban.DataTarget;
@@ -29,7 +28,7 @@ public abstract class DataTargetBase : IDataTarget
 {
     public const string FamilyPrefix = "tableExporter";
 
-    public string Name => GetType().GetCustomAttribute<DataTargetAttribute>().Name;
+    public abstract string Name { get; }
 
     public virtual Encoding FileEncoding
     {
@@ -46,26 +45,32 @@ public abstract class DataTargetBase : IDataTarget
 
     protected abstract string DefaultOutputFileExt { get; }
 
-    protected string OutputFileExt { get; }
+    private string _outputFileExt;
+
+    protected string OutputFileExt => _outputFileExt ??= ResolveOutputFileExt();
 
     protected DataTargetBase()
     {
-        OutputFileExt = DefaultOutputFileExt;
-        var dataTargetAttr = GetType().GetCustomAttribute<DataTargetAttribute>();
-        if (dataTargetAttr == null)
+    }
+
+    private string ResolveOutputFileExt()
+    {
+        string ext = DefaultOutputFileExt;
+        string namespaze = Name;
+        if (string.IsNullOrEmpty(namespaze))
         {
-            return;
+            return ext;
         }
 
-        var namespaze = dataTargetAttr.Name;
         var optionName = BuiltinOptionNames.OutputDataExtension;
         if (EnvManager.Current.TryGetOption(namespaze, optionName, false, out var optionExt))
         {
             if (!string.IsNullOrWhiteSpace(optionExt))
             {
-                OutputFileExt = optionExt;
+                ext = optionExt;
             }
         }
+        return ext;
     }
 
     public abstract OutputFile ExportTable(DefTable table, List<Record> records);

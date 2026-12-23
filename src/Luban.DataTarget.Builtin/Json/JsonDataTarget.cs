@@ -29,6 +29,8 @@ namespace Luban.DataExporter.Builtin.Json;
 [DataTarget("json")]
 public class JsonDataTarget : DataTargetBase
 {
+    public override string Name => "json";
+
     protected override string DefaultOutputFileExt => "json";
 
     public static bool UseCompactJson => EnvManager.Current.GetBoolOptionOrDefault("json", "compact", true, false);

@@ -20,7 +20,6 @@
 
 using Luban.Diagnostics;
 using Luban.Pipeline;
-using System.Reflection;
 
 namespace Luban.CustomBehaviour;
 
@@ -81,18 +80,8 @@ public class CustomBehaviourManager
         _behaviourCreators[(type, name)] = new BehaviourInfo() { Priority = priority, Creator = behaviourCreator };
     }
 
-    public void ScanRegisterBehaviour(Assembly assembly)
+    public void RegisterBehaviour<C>(string name, Func<object> behaviourCreator, int priority = 0) where C : Attribute, ICustomBehaviour
     {
-        foreach (var t in assembly.GetTypes())
-        {
-            if (t.IsAbstract || t.IsInterface)
-            {
-                continue;
-            }
-            foreach (var attr in t.GetCustomAttributes<BehaviourBaseAttribute>())
-            {
-                RegisterBehaviour(attr.GetType(), attr.Name, attr.Priority, () => Activator.CreateInstance(t));
-            }
-        }
+        RegisterBehaviour(typeof(C), name, priority, behaviourCreator);
     }
 }

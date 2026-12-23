@@ -27,6 +27,8 @@ public class LocalFileSaver : OutputSaverBase
 {
     private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
 
+    public override string Name => "local";
+
     protected override void BeforeSave(OutputFileManifest outputFileManifest, string outputDir)
     {
         if (!EnvManager.Current.GetBoolOptionOrDefault($"{BuiltinOptionNames.OutputSaver}.{outputFileManifest.TargetName}", BuiltinOptionNames.CleanUpOutputDir,

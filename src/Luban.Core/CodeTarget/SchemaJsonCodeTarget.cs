@@ -33,6 +33,8 @@ public class SchemaJsonCodeTarget : CodeTargetBase
 {
     private static readonly HashSet<string> s_emptyKeywords = new();
 
+    public override string Name => "schema-json";
+
     public override string FileHeader => "";
 
     protected override string FileSuffixName => "json";

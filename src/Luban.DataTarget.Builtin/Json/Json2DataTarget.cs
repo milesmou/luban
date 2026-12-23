@@ -29,6 +29,8 @@ namespace Luban.DataExporter.Builtin.Json;
 [DataTarget("json2")]
 public class Json2DataTarget : JsonDataTarget
 {
+    public override string Name => "json2";
+
     protected override string DefaultOutputFileExt => "json";
 
     private void WriteAsObject(DefTable table, List<Record> datas, Utf8JsonWriter x)

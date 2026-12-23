@@ -18,9 +18,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using Luban.DataLoader;
+using Luban.Serialization;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace Luban.Diagnostics;
 
@@ -64,14 +63,6 @@ public sealed class AgentResult
 {
     public const int FormatVersion = 1;
 
-    private static readonly JsonSerializerOptions s_options = new()
-    {
-        WriteIndented = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
     public int Version { get; set; } = FormatVersion;
 
     public bool Ok { get; set; }
@@ -82,11 +73,11 @@ public sealed class AgentResult
 
     public List<DiagnosticItem> Errors { get; set; } = new();
 
-    public object Result { get; set; }
+    public JsonElement? Result { get; set; }
 
-    public string ToJson() => JsonSerializer.Serialize(this, s_options);
+    public string ToJson() => JsonSerializer.Serialize(this, LubanOutputJsonContext.Relaxed.AgentResult);
 
-    public static AgentResult Success(string command, object result = null)
+    public static AgentResult Success(string command, JsonElement? result = null)
         => new() { Ok = true, ExitCode = AgentExitCode.Ok, Command = command, Result = result };
 
     public static AgentResult FromReport(string command, DiagnosticReport report)

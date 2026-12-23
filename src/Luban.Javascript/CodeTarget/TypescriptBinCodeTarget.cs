@@ -20,16 +20,19 @@
 
 using Luban.CodeTarget;
 using Luban.Javascript.TemplateExtensions;
-using Scriban;
+using Luban.Types;
 
 namespace Luban.Javascript.CodeTarget;
 
 [CodeTarget("javascript-bin")]
 public class TypescriptBinCodeTarget : JavascriptCodeTargetBase
 {
-    protected override void OnCreateTemplateContext(TemplateContext ctx)
+    public override string Name => "javascript-bin";
+
+    protected override bool IsBinMode => true;
+
+    protected override string DeserializeExpr(string fieldName, string sourceVar, TType type)
     {
-        base.OnCreateTemplateContext(ctx);
-        ctx.PushGlobal(new JavascriptBinTemplateExtension());
+        return JavascriptBinTemplateExtension.Deserialize(fieldName, sourceVar, type);
     }
 }

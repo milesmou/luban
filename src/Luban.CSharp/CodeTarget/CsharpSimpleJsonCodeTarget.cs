@@ -20,17 +20,97 @@
 
 using Luban.CodeTarget;
 using Luban.CSharp.TemplateExtensions;
-using Scriban;
+using Luban.Defs;
+using Luban.TemplateExtensions;
+using Luban.Types;
+using System.Text;
 
 namespace Luban.CSharp.CodeTarget;
 
 [CodeTarget("cs-simple-json")]
 public class CsharpSimpleJsonCodeTarget : CsharpCodeTargetBase
 {
+    public override string Name => "cs-simple-json";
 
-    protected override void OnCreateTemplateContext(TemplateContext ctx)
+    protected override string[] BeanUsings => ["using Luban;", "using Luban.SimpleJSON;"];
+    protected override string[] TableUsings => ["using Luban;", "using Luban.SimpleJSON;"];
+    protected override string[] TablesUsings => ["using Luban;", "using Luban.SimpleJSON;"];
+    protected override string BeanCtorArgType => "JSONNode";
+    protected override string TableCtorArgType => "JSONNode";
+    protected override string LoaderArgType => "JSONNode";
+
+    protected override string FormatBeanFieldDeserialize(string fieldName, DefField field)
     {
-        base.OnCreateTemplateContext(ctx);
-        ctx.PushGlobal(new CsharpSimpleJsonTemplateExtension());
+        return CsharpSimpleJsonTemplateExtension.DeserializeField(fieldName, "_buf", field.Name, field.CType);
+    }
+
+    protected override void WriteBeanAbstractSwitch(StringBuilder sb, DefBean bean)
+    {
+        sb.Append("        switch ((string)_buf[\"$type\"])\n");
+        sb.Append("        {\n");
+        foreach (var child in bean.HierarchyNotAbstractChildren)
+        {
+            sb.Append($"            case \"{TypeTemplateExtension.ImplDataType(child, bean)}\": return new {child.FullName}(_buf);\n");
+        }
+        sb.Append("            default: throw new SerializationException();\n");
+        sb.Append("        }\n");
+    }
+
+    protected override void WriteTableMapCtorBody(StringBuilder sb, DefTable table, TType keyType, TType valueType)
+    {
+        string keyTypeName = CsharpTemplateExtension.DeclaringTypeName(keyType);
+        string valueTypeName = CsharpTemplateExtension.DeclaringTypeName(valueType);
+        sb.Append("        int count = _buf.Count;\n");
+        sb.Append($"        _dataMap = new System.Collections.Generic.Dictionary<{keyTypeName}, {valueTypeName}>(count);\n");
+        sb.Append($"        _dataList = new System.Collections.Generic.List<{valueTypeName}>(count);\n");
+        sb.Append("        foreach(JSONNode _ele in _buf.Children)\n");
+        sb.Append("        {\n");
+        sb.Append($"            {valueTypeName} _v;\n");
+        sb.Append($"            {CsharpSimpleJsonTemplateExtension.Deserialize("_v", "_ele", valueType)}\n");
+        sb.Append("            _dataList.Add(_v);\n");
+        sb.Append($"            _dataMap.Add(_v.{CodeStyle.FormatProperty(table.IndexField.Name)}, _v);\n");
+        sb.Append("        }\n");
+    }
+
+    protected override void WriteTableListCtorBody(StringBuilder sb, DefTable table, TType valueType)
+    {
+        string valueTypeName = CsharpTemplateExtension.DeclaringTypeName(valueType);
+        sb.Append("        int count = _buf.Count;\n");
+        sb.Append($"        _dataList = new System.Collections.Generic.List<{valueTypeName}>(count);\n");
+        sb.Append("        foreach(JSONNode _ele in _buf.Children)\n");
+        sb.Append("        {\n");
+        sb.Append($"            {valueTypeName} _v;\n");
+        sb.Append($"            {CsharpSimpleJsonTemplateExtension.Deserialize("_v", "_ele", valueType)}\n");
+        sb.Append("            _dataList.Add(_v);\n");
+        sb.Append("        }\n");
+        if (table.IsUnionIndex)
+        {
+            sb.Append($"        _dataMapUnion = new {TableUnionMapTypeName(table, valueType)}();\n");
+            sb.Append("        foreach(var _v in _dataList)\n");
+            sb.Append("        {\n");
+            sb.Append($"            _dataMapUnion.Add(({TableKeyList(table, "_v")}), _v);\n");
+            sb.Append("        }\n");
+        }
+        else if (table.IndexList.Count > 0)
+        {
+            foreach (var idx in table.IndexList)
+            {
+                sb.Append($"        _dataMap_{idx.IndexField.Name} = new System.Collections.Generic.Dictionary<{CsharpTemplateExtension.DeclaringTypeName(idx.Type)}, {valueTypeName}>(count);\n");
+            }
+            sb.Append("        foreach(var _v in _dataList)\n");
+            sb.Append("        {\n");
+            foreach (var idx in table.IndexList)
+            {
+                sb.Append($"            _dataMap_{idx.IndexField.Name}.Add(_v.{CodeStyle.FormatProperty(idx.IndexField.Name)}, _v);\n");
+            }
+            sb.Append("        }\n");
+        }
+    }
+
+    protected override void WriteTableOneCtorBody(StringBuilder sb, DefTable table, TType valueType)
+    {
+        sb.Append("        int n = _buf.Count;\n");
+        sb.Append("        if (n != 1) throw new SerializationException(\"table mode=one, but size != 1\");\n");
+        sb.Append($"        {CsharpSimpleJsonTemplateExtension.Deserialize("_data", "_buf[0]", valueType)}\n");
     }
 }

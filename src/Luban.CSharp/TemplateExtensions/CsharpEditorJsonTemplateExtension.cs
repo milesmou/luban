@@ -20,11 +20,10 @@
 
 using Luban.CSharp.TypeVisitors;
 using Luban.Types;
-using Scriban.Runtime;
 
 namespace Luban.CSharp.TemplateExtensions;
 
-public class CsharpEditorTemplateExtension : ScriptObject
+public static class CsharpEditorTemplateExtension
 {
 
     public static string DeclaringTypeName(TType type)

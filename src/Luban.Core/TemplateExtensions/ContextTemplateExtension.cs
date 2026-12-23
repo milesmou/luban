@@ -18,20 +18,28 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using Scriban.Runtime;
+using Luban.Defs;
 
 namespace Luban.TemplateExtensions;
 
-public class ContextTemplateExtension : ScriptObject
+public static class ContextTemplateExtension
 {
-
-
-    public static bool HasTag(dynamic obj, string attrName)
+    public static bool HasTag(DefTypeBase obj, string attrName)
     {
         return obj.HasTag(attrName);
     }
 
-    public static string GetTag(dynamic obj, string attrName)
+    public static string GetTag(DefTypeBase obj, string attrName)
+    {
+        return obj.GetTag(attrName);
+    }
+
+    public static bool HasTag(DefField obj, string attrName)
+    {
+        return obj.HasTag(attrName);
+    }
+
+    public static string GetTag(DefField obj, string attrName)
     {
         return obj.GetTag(attrName);
     }

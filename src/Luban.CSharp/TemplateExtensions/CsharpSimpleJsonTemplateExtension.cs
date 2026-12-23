@@ -20,11 +20,10 @@
 
 using Luban.CSharp.TypeVisitors;
 using Luban.Types;
-using Scriban.Runtime;
 
 namespace Luban.CSharp.TemplateExtensions;
 
-public class CsharpSimpleJsonTemplateExtension : ScriptObject
+public static class CsharpSimpleJsonTemplateExtension
 {
     public static string Deserialize(string fieldName, string jsonVar, TType type)
     {

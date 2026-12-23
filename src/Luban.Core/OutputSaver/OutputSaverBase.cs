@@ -18,13 +18,11 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using System.Reflection;
-
 namespace Luban.OutputSaver;
 
 public abstract class OutputSaverBase : IOutputSaver
 {
-    public virtual string Name => GetType().GetCustomAttribute<OutputSaverAttribute>().Name;
+    public abstract string Name { get; }
 
     protected virtual string GetOutputDir(OutputFileManifest manifest)
     {

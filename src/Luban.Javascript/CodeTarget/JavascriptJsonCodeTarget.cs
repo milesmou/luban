@@ -20,16 +20,19 @@
 
 using Luban.CodeTarget;
 using Luban.Javascript.TemplateExtensions;
-using Scriban;
+using Luban.Types;
 
 namespace Luban.Javascript.CodeTarget;
 
 [CodeTarget("javascript-json")]
 public class JavascriptJsonCodeTarget : JavascriptCodeTargetBase
 {
-    protected override void OnCreateTemplateContext(TemplateContext ctx)
+    public override string Name => "javascript-json";
+
+    protected override bool IsBinMode => false;
+
+    protected override string DeserializeExpr(string fieldName, string sourceVar, TType type)
     {
-        base.OnCreateTemplateContext(ctx);
-        ctx.PushGlobal(new JavascriptJsonTemplateExtension());
+        return JavascriptJsonTemplateExtension.Deserialize(fieldName, sourceVar, type);
     }
 }

@@ -21,7 +21,6 @@
 using Luban.Diagnostics;
 using Luban.CustomBehaviour;
 using Luban.Pipeline;
-using System.Reflection;
 
 namespace Luban.Schema;
 
@@ -49,9 +48,12 @@ public class SchemaManager
         _schemaLoaders.Clear();
     }
 
-    public void ScanRegisterAll(Assembly assembly)
+    public void RegisterSchemaLoaderCreator(string type, IEnumerable<string> extNames, Func<ISchemaLoader> creator, int priority = 0)
     {
-        ScanRegisterSchemaLoaderCreator(assembly);
+        foreach (var extName in extNames)
+        {
+            RegisterSchemaLoaderCreator(type, extName, priority, creator);
+        }
     }
 
     public ISchemaCollector CreateSchemaCollector(string name)
@@ -84,24 +86,6 @@ public class SchemaManager
         }
         s_logger.Trace("add schema loader creator. type:{} priority:{} extName:{}", type, priority, extName);
         _schemaLoaders[(extName, type)] = new LoaderInfo() { Type = type, ExtName = extName, Priority = priority, Creator = creator };
-    }
-
-    public void ScanRegisterSchemaLoaderCreator(Assembly assembly)
-    {
-        foreach (var t in assembly.GetTypes())
-        {
-            if (t.IsDefined(typeof(SchemaLoaderAttribute), false))
-            {
-                foreach (var attr in t.GetCustomAttributes<SchemaLoaderAttribute>())
-                {
-                    var creator = () => (ISchemaLoader)Activator.CreateInstance(t);
-                    foreach (var extName in attr.ExtNames)
-                    {
-                        RegisterSchemaLoaderCreator(attr.Type, extName, attr.Priority, creator);
-                    }
-                }
-            }
-        }
     }
 
     public IBeanSchemaLoader CreateBeanSchemaLoader(string type)

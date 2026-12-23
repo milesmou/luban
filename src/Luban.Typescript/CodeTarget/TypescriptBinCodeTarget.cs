@@ -19,17 +19,20 @@
 // SOFTWARE.
 
 using Luban.CodeTarget;
+using Luban.Types;
 using Luban.Typescript.TemplateExtensions;
-using Scriban;
 
 namespace Luban.Typescript.CodeTarget;
 
 [CodeTarget("typescript-bin")]
 public class TypescriptBinCodeTarget : TypescriptCodeTargetBase
 {
-    protected override void OnCreateTemplateContext(TemplateContext ctx)
+    public override string Name => "typescript-bin";
+
+    protected override bool IsBinMode => true;
+
+    protected override string DeserializeExpr(string fieldName, string sourceVar, TType type)
     {
-        base.OnCreateTemplateContext(ctx);
-        ctx.PushGlobal(new TypescriptBinTemplateExtension());
+        return TypescriptBinTemplateExtension.Deserialize(fieldName, sourceVar, type);
     }
 }

@@ -21,11 +21,14 @@
 using Luban.CodeFormat;
 using Luban.CodeTarget;
 using Luban.CSharp.TemplateExtensions;
-using Scriban;
+using Luban.Defs;
+using Luban.TemplateExtensions;
+using Luban.Types;
+using System.Text;
 
 namespace Luban.CSharp.CodeTarget;
 
-public abstract class CsharpCodeTargetBase : TemplateCodeTargetBase
+public abstract class CsharpCodeTargetBase : CodeTargetBase
 {
     public override string FileHeader => CommonFileHeaders.AUTO_GENERATE_C_LIKE;
 
@@ -49,8 +52,441 @@ public abstract class CsharpCodeTargetBase : TemplateCodeTargetBase
         return name.Replace('.', '/');
     }
 
-    protected override void OnCreateTemplateContext(TemplateContext ctx)
+    protected virtual string[] BeanUsings => ["using Luban;"];
+    protected virtual string[] TableUsings => ["using Luban;"];
+    protected virtual string[] TablesUsings => ["using Luban;"];
+    protected virtual string BeanCtorArgType => "ByteBuf";
+    protected virtual string TableCtorArgType => "ByteBuf";
+    protected virtual string LoaderArgType => "ByteBuf";
+
+    protected virtual void WriteBeanCtorPreamble(StringBuilder sb) { }
+    protected virtual string FormatBeanFieldDeserialize(string fieldName, DefField field) => throw new NotSupportedException();
+    protected virtual void WriteBeanAbstractSwitch(StringBuilder sb, DefBean bean) => throw new NotSupportedException();
+    protected virtual void WriteTableMapCtorBody(StringBuilder sb, DefTable table, TType keyType, TType valueType) => throw new NotSupportedException();
+    protected virtual void WriteTableListCtorBody(StringBuilder sb, DefTable table, TType valueType) => throw new NotSupportedException();
+    protected virtual void WriteTableOneCtorBody(StringBuilder sb, DefTable table, TType valueType) => throw new NotSupportedException();
+
+    protected string GetRefName(DefField field) => $"{CodeStyle.FormatProperty(field.Name)}_Ref";
+
+    protected string GetIndexVarName(DefField field) => $"{CodeStyle.FormatProperty(field.Name)}_Index";
+
+    protected string GenerateResolveFieldRef(DefField field)
     {
-        ctx.PushGlobal(new CsharpTemplateExtension());
+        string fieldName = CodeStyle.FormatProperty(field.Name);
+        if (TypeTemplateExtension.CanGenerateRef(field))
+        {
+            DefTable refTable = TypeTemplateExtension.GetRefTable(field);
+            string tableName = CodeStyle.FormatProperty(refTable.Name);
+            if (field.IsNullable)
+            {
+                return $"{GetRefName(field)} = {fieldName}!= null ? tables.{tableName}.GetOrDefault({CsharpTemplateExtension.GetValueOfNullableType(field.CType, fieldName)}) : null;";
+            }
+            return $"{GetRefName(field)} = tables.{tableName}.GetOrDefault({fieldName});";
+        }
+        if (TypeTemplateExtension.CanGenerateCollectionRef(field))
+        {
+            DefTable collectionRefTable = TypeTemplateExtension.GetCollectionRefTable(field);
+            string tableName = CodeStyle.FormatProperty(collectionRefTable.Name);
+            string refName = GetRefName(field);
+            if (field.CType.TypeName is "list" or "set")
+            {
+                return $"{refName} = new {CsharpTemplateExtension.DeclaringCollectionRefName(field.CType)}();\n"
+                     + $"foreach (var _v in {fieldName}) {{ {refName}.Add(tables.{tableName}.GetOrDefault(_v)); }}\n";
+            }
+            if (field.CType.TypeName == "array")
+            {
+                return $"{refName} = new {CsharpTemplateExtension.DeclaringTypeName(collectionRefTable.ValueTType)}[{fieldName}.Length];\n"
+                     + $"for (int _i = 0; _i < {fieldName}.Length; _i++) {{ {refName}[_i] = tables.{tableName}.GetOrDefault({fieldName}[_i]); }}\n";
+            }
+            if (field.CType.TypeName == "map")
+            {
+                return $"{refName} = new {CsharpTemplateExtension.DeclaringCollectionRefName(field.CType)}();\n"
+                     + $"foreach (var kvp in {fieldName}) {{ {refName}.Add(kvp.Key, tables.{tableName}.GetOrDefault(kvp.Value)); }}\n";
+            }
+            return string.Empty;
+        }
+        if (TypeTemplateExtension.IsFieldBeanNeedResolveRef(field))
+        {
+            return $"{fieldName}?.ResolveRef(tables);";
+        }
+        if (TypeTemplateExtension.IsFieldArrayLikeNeedResolveRef(field))
+        {
+            return $"foreach (var _e in {fieldName}) {{ _e?.ResolveRef(tables); }}";
+        }
+        if (TypeTemplateExtension.IsFieldMapNeedResolveRef(field))
+        {
+            return $"foreach (var _e in {fieldName}.Values) {{ _e?.ResolveRef(tables); }}";
+        }
+        return string.Empty;
+    }
+
+    protected static string TableUnionMapTypeName(DefTable table, TType valueType)
+    {
+        var keyTypes = string.Join(", ", table.IndexList.Select(idx => CsharpTemplateExtension.DeclaringTypeName(idx.Type)));
+        return $"System.Collections.Generic.Dictionary<({keyTypes}), {CsharpTemplateExtension.DeclaringTypeName(valueType)}>";
+    }
+
+    protected string TableKeyList(DefTable table, string varName)
+    {
+        return string.Join(", ", table.IndexList.Select(idx => $"{varName}.{CodeStyle.FormatProperty(idx.IndexField.Name)}"));
+    }
+
+    protected static string TableParamDefList(DefTable table)
+    {
+        return string.Join(", ", table.IndexList.Select(idx => $"{CsharpTemplateExtension.DeclaringTypeName(idx.Type)} {idx.IndexField.Name}"));
+    }
+
+    protected static string TableParamNameList(DefTable table)
+    {
+        return string.Join(", ", table.IndexList.Select(idx => idx.IndexField.Name));
+    }
+
+    protected static void AppendNamespaceBegin(StringBuilder sb, string ns)
+    {
+        if (!string.IsNullOrEmpty(ns))
+        {
+            sb.Append($"namespace {ns}\n{{\n");
+        }
+    }
+
+    protected static void AppendNamespaceEnd(StringBuilder sb, string ns)
+    {
+        if (!string.IsNullOrEmpty(ns))
+        {
+            sb.Append("}\n");
+        }
+    }
+
+    public override void GenerateEnum(GenerationContext ctx, DefEnum @enum, CodeWriter writer)
+    {
+        var sb = new StringBuilder();
+        AppendNamespaceBegin(sb, @enum.NamespaceWithTopModule);
+        if (!string.IsNullOrEmpty(@enum.Comment))
+        {
+            sb.Append("    /// <summary>\n");
+            sb.Append($"    /// {TypeTemplateExtension.EscapeComment(@enum.Comment)}\n");
+            sb.Append("    /// </summary>\n");
+        }
+        if (@enum.IsFlags)
+        {
+            sb.Append("    [System.Flags]\n");
+        }
+        sb.Append($"    public enum {@enum.Name}\n");
+        sb.Append("    {\n");
+        foreach (var item in @enum.Items)
+        {
+            if (!string.IsNullOrEmpty(item.Comment))
+            {
+                sb.Append("        /// <summary>\n");
+                sb.Append($"        /// {TypeTemplateExtension.EscapeComment(item.CommentOrAlias)}\n");
+                sb.Append("        /// </summary>\n");
+            }
+            sb.Append($"        {CodeStyle.FormatEnumItemName(item.Name)} = {item.Value},\n");
+        }
+        sb.Append("    }\n\n");
+        AppendNamespaceEnd(sb, @enum.NamespaceWithTopModule);
+        writer.Write(sb.ToString());
+    }
+
+    public override void GenerateTables(GenerationContext ctx, List<DefTable> tables, CodeWriter writer)
+    {
+        var sb = new StringBuilder();
+        foreach (var u in TablesUsings)
+        {
+            sb.Append(u).Append('\n');
+        }
+        sb.Append('\n');
+        AppendNamespaceBegin(sb, ctx.Target.TopModule);
+        sb.Append($"public partial class {ctx.Target.Manager}\n");
+        sb.Append("{\n");
+        foreach (var table in tables)
+        {
+            if (!string.IsNullOrEmpty(table.Comment))
+            {
+                sb.Append("    /// <summary>\n");
+                sb.Append($"    /// {TypeTemplateExtension.EscapeComment(table.Comment)}\n");
+                sb.Append("    /// </summary>\n");
+            }
+            sb.Append($"    public {table.FullName} {CodeStyle.FormatProperty(table.Name)} {{get; }}\n");
+        }
+        sb.Append('\n');
+        sb.Append($"    public {ctx.Target.Manager}(System.Func<string, {LoaderArgType}> loader)\n");
+        sb.Append("    {\n");
+        foreach (var table in tables)
+        {
+            sb.Append($"        {CodeStyle.FormatProperty(table.Name)} = new {table.FullName}(loader(\"{table.OutputDataFile}\"));\n");
+        }
+        sb.Append("        ResolveRef();\n");
+        sb.Append("    }\n");
+        sb.Append('\n');
+        sb.Append("    private void ResolveRef()\n");
+        sb.Append("    {\n");
+        foreach (var table in tables)
+        {
+            sb.Append($"        {CodeStyle.FormatProperty(table.Name)}.ResolveRef(this);\n");
+        }
+        sb.Append("    }\n");
+        sb.Append("}\n\n");
+        AppendNamespaceEnd(sb, ctx.Target.TopModule);
+        writer.Write(sb.ToString());
+    }
+
+    public override void GenerateBean(GenerationContext ctx, DefBean bean, CodeWriter writer)
+    {
+        var sb = new StringBuilder();
+        foreach (var u in BeanUsings)
+        {
+            sb.Append(u).Append('\n');
+        }
+        sb.Append('\n');
+        AppendNamespaceBegin(sb, bean.NamespaceWithTopModule);
+        if (!string.IsNullOrEmpty(bean.Comment))
+        {
+            sb.Append("/// <summary>\n");
+            sb.Append($"/// {TypeTemplateExtension.EscapeComment(bean.Comment)}\n");
+            sb.Append("/// </summary>\n");
+        }
+
+        if (bean.IsValueType)
+        {
+            sb.Append($"public partial struct {bean.Name}\n");
+        }
+        else
+        {
+            string baseType = bean.ParentDefType != null ? bean.Parent : "Luban.BeanBase";
+            sb.Append($"public {CsharpTemplateExtension.ClassModifier(bean)} partial class {bean.Name} : {baseType}\n");
+        }
+        sb.Append("{\n");
+        string baseCtor = bean.ParentDefType != null ? " : base(_buf) " : string.Empty;
+        sb.Append($"    public {bean.Name}({BeanCtorArgType} _buf) {baseCtor}\n");
+        sb.Append("    {\n");
+        WriteBeanCtorPreamble(sb);
+        foreach (var field in bean.ExportFields)
+        {
+            string fieldName = CodeStyle.FormatProperty(field.Name);
+            sb.Append($"        {FormatBeanFieldDeserialize(fieldName, field)}\n");
+            if (TypeTemplateExtension.CanGenerateRef(field))
+            {
+                sb.Append($"        {GetRefName(field)} = null;\n");
+            }
+            if (TypeTemplateExtension.HasIndex(field))
+            {
+                sb.Append($"        foreach(var _v in {fieldName})\n");
+                sb.Append("        {\n");
+                sb.Append($"            {GetIndexVarName(field)}.Add(_v.{CodeStyle.FormatProperty(TypeTemplateExtension.GetIndexField(field).Name)}, _v);\n");
+                sb.Append("        }\n");
+            }
+        }
+        sb.Append("    }\n\n");
+
+        sb.Append($"    public static {bean.Name} Deserialize{bean.Name}({BeanCtorArgType} _buf)\n");
+        sb.Append("    {\n");
+        if (bean.IsAbstractType)
+        {
+            WriteBeanAbstractSwitch(sb, bean);
+        }
+        else
+        {
+            sb.Append($"        return new {bean.FullName}(_buf);\n");
+        }
+        sb.Append("    }\n\n");
+
+        foreach (var field in bean.ExportFields)
+        {
+            if (!string.IsNullOrEmpty(field.Comment))
+            {
+                sb.Append("    /// <summary>\n");
+                sb.Append($"    /// {TypeTemplateExtension.EscapeComment(field.Comment)}\n");
+                sb.Append("    /// </summary>\n");
+            }
+            sb.Append($"    public readonly {CsharpTemplateExtension.DeclaringTypeName(field.CType)} {CodeStyle.FormatProperty(field.Name)};\n");
+            if (TypeTemplateExtension.CanGenerateRef(field))
+            {
+                sb.Append($"    public {CsharpTemplateExtension.DeclaringTypeName(TypeTemplateExtension.GetRefType(field))} {GetRefName(field)};\n");
+            }
+            else if (TypeTemplateExtension.CanGenerateCollectionRef(field))
+            {
+                sb.Append($"    public {CsharpTemplateExtension.DeclaringCollectionRefName(field.CType)} {GetRefName(field)};\n");
+            }
+            if (TypeTemplateExtension.HasIndex(field))
+            {
+                var indexMapType = TypeTemplateExtension.GetIndexMapType(field);
+                string mapTypeName = CsharpTemplateExtension.DeclaringTypeName(indexMapType);
+                sb.Append($"    public readonly {mapTypeName} {GetIndexVarName(field)} = new {mapTypeName}();\n");
+            }
+        }
+        sb.Append('\n');
+
+        if (!bean.IsAbstractType && !bean.IsValueType)
+        {
+            sb.Append($"    public const int __ID__ = {bean.Id};\n");
+            sb.Append("    public override int GetTypeId() => __ID__;\n");
+        }
+        sb.Append('\n');
+
+        sb.Append($"    public {CsharpTemplateExtension.MethodModifier(bean)} void ResolveRef({ctx.Target.Manager} tables)\n");
+        sb.Append("    {\n");
+        if (bean.ParentDefType != null)
+        {
+            sb.Append("        base.ResolveRef(tables);\n");
+        }
+        foreach (var field in bean.ExportFields)
+        {
+            string line = GenerateResolveFieldRef(field);
+            if (!string.IsNullOrEmpty(line))
+            {
+                sb.Append($"        {line}\n");
+            }
+        }
+        sb.Append("    }\n\n");
+
+        sb.Append("    public override string ToString()\n");
+        sb.Append("    {\n");
+        sb.Append("        return \"{ \"\n");
+        foreach (var field in bean.HierarchyExportFields)
+        {
+            sb.Append($"        + \"{CodeStyle.FormatField(field.Name)}:\" + {CsharpTemplateExtension.ToPrettyString(CodeStyle.FormatProperty(field.Name), field.CType)} + \",\"\n");
+        }
+        sb.Append("        + \"}\";\n");
+        sb.Append("    }\n");
+        sb.Append("}\n");
+        AppendNamespaceEnd(sb, bean.NamespaceWithTopModule);
+        writer.Write(sb.ToString());
+    }
+
+    public override void GenerateTable(GenerationContext ctx, DefTable table, CodeWriter writer)
+    {
+        var sb = new StringBuilder();
+        foreach (var u in TableUsings)
+        {
+            sb.Append(u).Append('\n');
+        }
+        sb.Append('\n');
+        AppendNamespaceBegin(sb, table.NamespaceWithTopModule);
+        if (!string.IsNullOrEmpty(table.Comment))
+        {
+            sb.Append("/// <summary>\n");
+            sb.Append($"/// {TypeTemplateExtension.EscapeComment(table.Comment)}\n");
+            sb.Append("/// </summary>\n");
+        }
+        sb.Append($"public partial class {table.Name}\n");
+        sb.Append("{\n");
+
+        TType keyType = table.KeyTType;
+        TBean valueType = table.ValueTType;
+        string valueTypeName = CsharpTemplateExtension.DeclaringTypeName(valueType);
+
+        if (table.IsMapTable)
+        {
+            string keyTypeName = CsharpTemplateExtension.DeclaringTypeName(keyType);
+            sb.Append($"    private readonly System.Collections.Generic.Dictionary<{keyTypeName}, {valueTypeName}> _dataMap;\n");
+            sb.Append($"    private readonly System.Collections.Generic.List<{valueTypeName}> _dataList;\n\n");
+            sb.Append($"    public {table.Name}({TableCtorArgType} _buf)\n");
+            sb.Append("    {\n");
+            WriteTableMapCtorBody(sb, table, keyType, valueType);
+            sb.Append("    }\n\n");
+
+            sb.Append($"    public System.Collections.Generic.IReadOnlyDictionary<{keyTypeName}, {valueTypeName}> DataMap => _dataMap;\n");
+            sb.Append($"    public System.Collections.Generic.IReadOnlyList<{valueTypeName}> DataList => _dataList;\n\n");
+
+            if (valueType.IsDynamic)
+            {
+                sb.Append($"    public T GetOrDefaultAs<T>({keyTypeName} key) where T : {valueTypeName} => _dataMap.TryGetValue(key, out var v) ? (T)v : default;\n");
+                sb.Append($"    public T GetAs<T>({keyTypeName} key) where T : {valueTypeName} => (T)_dataMap[key];\n");
+            }
+            sb.Append($"    public {valueTypeName} GetOrDefault({keyTypeName} key) => _dataMap.TryGetValue(key, out var v) ? v : default;\n");
+            sb.Append($"    public {valueTypeName} Get({keyTypeName} key) => _dataMap[key];\n");
+            sb.Append($"    public {valueTypeName} this[{keyTypeName} key] => _dataMap[key];\n\n");
+
+            sb.Append($"    public void ResolveRef({ctx.Target.Manager} tables)\n");
+            sb.Append("    {\n");
+            if (TypeTemplateExtension.IsBeanNeedResolveRef(table.ValueTType))
+            {
+                sb.Append("        foreach(var _v in _dataList)\n");
+                sb.Append("        {\n");
+                sb.Append("            _v.ResolveRef(tables);\n");
+                sb.Append("        }\n");
+            }
+            sb.Append("    }\n");
+        }
+        else if (table.IsListTable)
+        {
+            sb.Append($"    private readonly System.Collections.Generic.List<{valueTypeName}> _dataList;\n\n");
+            if (table.IsUnionIndex)
+            {
+                sb.Append($"    private {TableUnionMapTypeName(table, valueType)} _dataMapUnion;\n");
+            }
+            else if (table.IndexList.Count > 0)
+            {
+                foreach (var idx in table.IndexList)
+                {
+                    sb.Append($"    private System.Collections.Generic.Dictionary<{CsharpTemplateExtension.DeclaringTypeName(idx.Type)}, {valueTypeName}> _dataMap_{idx.IndexField.Name};\n");
+                }
+            }
+            sb.Append('\n');
+
+            sb.Append($"    public {table.Name}({TableCtorArgType} _buf)\n");
+            sb.Append("    {\n");
+            WriteTableListCtorBody(sb, table, valueType);
+            sb.Append("    }\n\n");
+
+            sb.Append($"    public System.Collections.Generic.IReadOnlyList<{valueTypeName}> DataList => _dataList;\n\n");
+
+            if (table.IsUnionIndex)
+            {
+                sb.Append($"    public {valueTypeName} Get({TableParamDefList(table)}) => _dataMapUnion.TryGetValue(({TableParamNameList(table)}), out {valueTypeName} __v) ? __v : default;\n");
+            }
+            else if (table.IndexList.Count > 0)
+            {
+                foreach (var idx in table.IndexList)
+                {
+                    sb.Append($"    public {valueTypeName} GetBy{CodeStyle.FormatProperty(idx.IndexField.Name)}({CsharpTemplateExtension.DeclaringTypeName(idx.Type)} key) => _dataMap_{idx.IndexField.Name}.TryGetValue(key, out {valueTypeName} __v) ? __v : default;\n");
+                }
+            }
+            sb.Append('\n');
+            sb.Append($"    public void ResolveRef({ctx.Target.Manager} tables)\n");
+            sb.Append("    {\n");
+            if (TypeTemplateExtension.IsBeanNeedResolveRef(table.ValueTType))
+            {
+                sb.Append("        foreach(var _v in _dataList)\n");
+                sb.Append("        {\n");
+                sb.Append("            _v.ResolveRef(tables);\n");
+                sb.Append("        }\n");
+            }
+            sb.Append("    }\n");
+        }
+        else
+        {
+            sb.Append($"    private readonly {valueTypeName} _data;\n\n");
+            sb.Append($"    public {valueTypeName} Data => _data;\n\n");
+            sb.Append($"    public {table.Name}({TableCtorArgType} _buf)\n");
+            sb.Append("    {\n");
+            WriteTableOneCtorBody(sb, table, valueType);
+            sb.Append("    }\n\n");
+
+            foreach (var field in table.ValueTType.DefBean.HierarchyExportFields)
+            {
+                if (!string.IsNullOrEmpty(field.Comment))
+                {
+                    sb.Append("    /// <summary>\n");
+                    sb.Append($"    /// {TypeTemplateExtension.EscapeComment(field.Comment)}\n");
+                    sb.Append("    /// </summary>\n");
+                }
+                string propName = CodeStyle.FormatProperty(field.Name);
+                sb.Append($"    public {CsharpTemplateExtension.DeclaringTypeName(field.CType)} {propName} => _data.{propName};\n");
+            }
+            sb.Append('\n');
+            sb.Append($"    public void ResolveRef({ctx.Target.Manager} tables)\n");
+            sb.Append("    {\n");
+            if (TypeTemplateExtension.IsBeanNeedResolveRef(table.ValueTType))
+            {
+                sb.Append("        _data.ResolveRef(tables);\n");
+            }
+            sb.Append("    }\n");
+        }
+
+        sb.Append("}\n\n");
+        AppendNamespaceEnd(sb, table.NamespaceWithTopModule);
+        writer.Write(sb.ToString());
     }
 }

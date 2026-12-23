@@ -21,11 +21,10 @@
 using Luban.Defs;
 using Luban.Types;
 using Luban.Typescript.TypeVisitors;
-using Scriban.Runtime;
 
 namespace Luban.Typescript.TemplateExtensions;
 
-public class TypescriptCommonTemplateExtension : ScriptObject
+public static class TypescriptCommonTemplateExtension
 {
     public static string DeclaringTypeName(TType type)
     {

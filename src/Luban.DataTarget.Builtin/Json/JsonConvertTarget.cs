@@ -30,6 +30,8 @@ namespace Luban.DataExporter.Builtin.Json;
 [DataTarget("json-convert")]
 public class JsonConvertTarget : DataTargetBase
 {
+    public override string Name => "json-convert";
+
     protected override string DefaultOutputFileExt => "json";
 
     public override AggregationType AggregationType => AggregationType.Record;

@@ -18,19 +18,14 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using Luban.Diagnostics;
 using Luban.CodeFormat.CodeStyles;
 using Luban.CustomBehaviour;
 using Luban.Pipeline;
-using NLog;
-using System.Reflection;
 
 namespace Luban.CodeFormat;
 
 public class CodeFormatManager
 {
-    private static readonly ILogger s_logger = LogManager.GetCurrentClassLogger();
-
     public static CodeFormatManager Ins => PipelineScope.Current.CodeFormat;
 
 
@@ -91,21 +86,5 @@ public class CodeFormatManager
             methodNamingConvention, propertyNamingConvention, fieldNamingConvention, enumNamingConvention);
         RegisterCodeStyle(name, codeStyle);
         return codeStyle;
-    }
-
-    public void ScanRegisterCodeStyle(Assembly assembly)
-    {
-        foreach (var type in assembly.GetTypes())
-        {
-            if (type.GetCustomAttribute<CodeStyleAttribute>() is { } attr)
-            {
-                if (!typeof(ICodeStyle).IsAssignableFrom(type))
-                {
-                    throw new LubanException("error.codegen.code_style_interface", type.FullName, typeof(ICodeStyle).FullName);
-                }
-                var codeStyle = (ICodeStyle)Activator.CreateInstance(type);
-                RegisterCodeStyle(attr.Name, codeStyle);
-            }
-        }
     }
 }

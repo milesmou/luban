@@ -29,40 +29,50 @@ public static class SheetLoadUtil
 {
     private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
 
-    public static System.Text.Encoding DetectCsvEncoding(Stream fs)
+    private static readonly System.Text.UTF8Encoding s_strictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    public static System.Text.Encoding ValidateUtf8(Stream fs, string rawUrl = null)
     {
-        Ude.CharsetDetector cdet = new Ude.CharsetDetector();
-        cdet.Feed(fs);
-        cdet.DataEnd();
-        fs.Seek(0, SeekOrigin.Begin);
-        if (cdet.Charset != null)
+        try
         {
-            s_logger.Debug("Charset: {}, confidence: {}", cdet.Charset, cdet.Confidence);
-            return System.Text.Encoding.GetEncoding(cdet.Charset) ?? System.Text.Encoding.Default;
+            using var reader = new StreamReader(fs, s_strictUtf8, detectEncodingFromByteOrderMarks: true, bufferSize: 4096, leaveOpen: true);
+            Span<char> buffer = stackalloc char[4096];
+            while (reader.Read(buffer) > 0)
+            {
+            }
+            if (!Equals(reader.CurrentEncoding, s_strictUtf8) && reader.CurrentEncoding.CodePage != System.Text.Encoding.UTF8.CodePage)
+            {
+                throw new InvalidDataException($"File '{rawUrl}' uses encoding '{reader.CurrentEncoding.WebName}'. Data source files must be UTF-8 encoded.");
+            }
         }
-        else
+        catch (System.Text.DecoderFallbackException ex)
         {
-            return System.Text.Encoding.Default;
+            throw new InvalidDataException($"File '{rawUrl}' is not valid UTF-8. All CSV data source files must be saved as UTF-8.", ex);
         }
+        finally
+        {
+            fs.Seek(0, SeekOrigin.Begin);
+        }
+        return s_strictUtf8;
     }
 
-    public static IExcelDataReader CreateSheetReader(string ext, Stream stream)
+    public static IExcelDataReader CreateSheetReader(string ext, Stream stream, string rawUrl = null)
     {
-        switch (ext)
+        switch (ext.ToLowerInvariant())
         {
             case ".csv":
-            case ".tsv":
             {
-                var config = new ExcelReaderConfiguration() { FallbackEncoding = DetectCsvEncoding(stream) };
-                if (ext == ".tsv")
+                var config = new ExcelReaderConfiguration()
                 {
-                    // tsv 的分隔符固定为 tab，不参与 csv 的多分隔符自动探测
-                    config.AutodetectSeparators = new[] { '\t' };
-                }
+                    FallbackEncoding = ValidateUtf8(stream, rawUrl),
+                    AutodetectSeparators = new[] { ',' },
+                };
                 return ExcelReaderFactory.CreateCsvReader(stream, config);
             }
+            case ".xlsx":
+                return ExcelReaderFactory.CreateOpenXmlReader(stream);
             default:
-                return ExcelReaderFactory.CreateReader(stream);
+                throw new NotSupportedException($"Unsupported data file format '{ext}' ('{rawUrl}'). Only .xlsx and UTF-8 .csv are supported.");
         }
     }
 
@@ -73,7 +83,7 @@ public static class SheetLoadUtil
         s_logger.Trace("{filename} {sheet}", rawUrl, sheetName);
         s_curExcel.Value = rawUrl;
         string ext = Path.GetExtension(rawUrl);
-        using (var reader = CreateSheetReader(ext, stream))
+        using (var reader = CreateSheetReader(ext, stream, rawUrl))
         {
             do
             {
@@ -121,10 +131,82 @@ public static class SheetLoadUtil
         "desc",
         "comment",
         "column",
+        "vertical",
         "group",
     };
 
+    private static readonly HashSet<string> s_knownTableMetaKeys = new()
+    {
+        "mode",
+        "index",
+        "group",
+        "output",
+    };
+
     private const char s_sep = '#';
+
+    private static bool IsTableMetaTag(string tag)
+    {
+        int eq = tag.IndexOf('=');
+        return eq > 0 && s_knownTableMetaKeys.Contains(tag[..eq].Trim().ToLowerInvariant());
+    }
+
+    private static Dictionary<string, string> ParseTableMetaAttrs(string metaStr)
+    {
+        var metaAttrs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var attr in StringUtil.SplitStringWithEscape(metaStr.Substring(2), s_sep))
+        {
+            if (string.IsNullOrWhiteSpace(attr))
+            {
+                continue;
+            }
+            int sepIndex = attr.IndexOf('=');
+            if (sepIndex > 0)
+            {
+                string key = attr[..sepIndex].Trim().ToLowerInvariant();
+                string value = attr[(sepIndex + 1)..].Trim();
+                if (s_knownTableMetaKeys.Contains(key))
+                {
+                    metaAttrs[key] = value;
+                }
+            }
+        }
+        return metaAttrs;
+    }
+
+    public static bool TryReadTableMetaAttrs(string filePath, out Dictionary<string, string> metaAttrs)
+    {
+        var sheets = ReadAllSheetMetaAttrs(filePath);
+        if (sheets.Count > 0)
+        {
+            metaAttrs = sheets[0].MetaAttrs;
+            return metaAttrs.Count > 0;
+        }
+        metaAttrs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        return false;
+    }
+
+    public static List<(string SheetName, Dictionary<string, string> MetaAttrs)> ReadAllSheetMetaAttrs(string filePath)
+    {
+        var result = new List<(string, Dictionary<string, string>)>();
+        string ext = Path.GetExtension(filePath);
+        using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = CreateSheetReader(ext, fs, filePath);
+        do
+        {
+            if (!reader.Read() || reader.FieldCount == 0)
+            {
+                continue;
+            }
+            string metaStr = reader.GetValue(0)?.ToString()?.Trim();
+            if (string.IsNullOrEmpty(metaStr) || !metaStr.StartsWith("##"))
+            {
+                continue;
+            }
+            result.Add((reader.Name, ParseTableMetaAttrs(metaStr)));
+        } while (reader.NextResult());
+        return result;
+    }
 
     private static void ValidateTitles(List<List<Cell>> rows)
     {
@@ -146,7 +228,7 @@ public static class SheetLoadUtil
             var tags = StringUtil.SplitStringWithEscape(rowTag.Substring(2), s_sep).Where(s => !string.IsNullOrEmpty(s)).ToList();
             foreach (string tag in tags)
             {
-                if (!s_knownSpecialTags.Contains(tag))
+                if (!s_knownSpecialTags.Contains(tag) && !IsTableMetaTag(tag))
                 {
                     s_logger.Error(MessageCatalog.Format("warn.excel.unknown_row_tag", s_curExcel.Value, rowTag, tag));
                 }
@@ -210,14 +292,17 @@ public static class SheetLoadUtil
             {
                 throw new LubanException("error.excel.ampersand_separator", s_sep);
             }
-            var tags = StringUtil.SplitStringWithEscape(rowTag.Substring(2), s_sep).Select(s => s.Trim()).Where(s => !string.IsNullOrEmpty(s)).ToList();
+            var tags = StringUtil.SplitStringWithEscape(rowTag.Substring(2), s_sep)
+                .Select(s => s.Trim())
+                .Where(s => !string.IsNullOrEmpty(s) && !IsTableMetaTag(s))
+                .ToList();
             if (tags.Contains("field") || tags.Contains("var") || tags.Contains("+"))
             {
                 rowIndex = i;
                 return true;
             }
-            // 出于历史兼容性，对第一行特殊处理，如果不包含任何tag或者只包含column，则也认为是标题行
-            if (i == 0 && (tags.Count == 0 || (tags.Count == 1 && tags[0] == "column")))
+            // 出于历史兼容性，对第一行特殊处理，如果不包含任何tag或者只包含column/vertical，则也认为是标题行
+            if (i == 0 && (tags.Count == 0 || (tags.Count == 1 && (tags[0] == "column" || tags[0] == "vertical"))))
             {
                 rowIndex = i;
                 return true;
@@ -456,14 +541,17 @@ public static class SheetLoadUtil
             }
 
             var sepIndex = attr.IndexOf('=');
-            string key = sepIndex >= 0 ? attr.Substring(0, sepIndex) : attr;
-            string value = sepIndex >= 0 ? attr.Substring(sepIndex + 1) : "";
+            string key = (sepIndex >= 0 ? attr.Substring(0, sepIndex) : attr).Trim().ToLowerInvariant();
             switch (key)
             {
                 case "+":
                 case "var":
                 case "comment":
                 case "type":
+                case "mode":
+                case "index":
+                case "group":
+                case "output":
                 {
                     break;
                 }
@@ -604,7 +692,7 @@ public static class SheetLoadUtil
     {
         s_logger.Trace("{filename} {sheet}", rawUrl, sheetName);
         string ext = Path.GetExtension(rawUrl);
-        using (var reader = CreateSheetReader(ext, stream))
+        using (var reader = CreateSheetReader(ext, stream, rawUrl))
         {
             do
             {

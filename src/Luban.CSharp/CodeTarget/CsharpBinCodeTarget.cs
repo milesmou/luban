@@ -20,16 +20,89 @@
 
 using Luban.CodeTarget;
 using Luban.CSharp.TemplateExtensions;
-using Scriban;
+using Luban.Defs;
+using Luban.Types;
+using System.Text;
 
 namespace Luban.CSharp.CodeTarget;
 
 [CodeTarget("cs-bin")]
 public class CsharpBinCodeTarget : CsharpCodeTargetBase
 {
-    protected override void OnCreateTemplateContext(TemplateContext ctx)
+    public override string Name => "cs-bin";
+
+    protected override string FormatBeanFieldDeserialize(string fieldName, DefField field)
     {
-        base.OnCreateTemplateContext(ctx);
-        ctx.PushGlobal(new CsharpBinTemplateExtension());
+        return CsharpBinTemplateExtension.Deserialize("_buf", fieldName, field.CType);
+    }
+
+    protected override void WriteBeanAbstractSwitch(StringBuilder sb, DefBean bean)
+    {
+        sb.Append("        switch (_buf.ReadInt())\n");
+        sb.Append("        {\n");
+        foreach (var child in bean.HierarchyNotAbstractChildren)
+        {
+            sb.Append($"            case {child.FullName}.__ID__: return new {child.FullName}(_buf);\n");
+        }
+        sb.Append("            default: throw new SerializationException();\n");
+        sb.Append("        }\n");
+    }
+
+    protected override void WriteTableMapCtorBody(StringBuilder sb, DefTable table, TType keyType, TType valueType)
+    {
+        string keyTypeName = CsharpTemplateExtension.DeclaringTypeName(keyType);
+        string valueTypeName = CsharpTemplateExtension.DeclaringTypeName(valueType);
+        sb.Append("        int n = _buf.ReadSize();\n");
+        sb.Append($"        _dataMap = new System.Collections.Generic.Dictionary<{keyTypeName}, {valueTypeName}>(n);\n");
+        sb.Append($"        _dataList = new System.Collections.Generic.List<{valueTypeName}>(n);\n");
+        sb.Append("        for(int i = n ; i > 0 ; --i)\n");
+        sb.Append("        {\n");
+        sb.Append($"            {valueTypeName} _v;\n");
+        sb.Append($"            {CsharpBinTemplateExtension.Deserialize("_buf", "_v", valueType)}\n");
+        sb.Append("            _dataList.Add(_v);\n");
+        sb.Append($"            _dataMap.Add(_v.{CodeStyle.FormatProperty(table.IndexField.Name)}, _v);\n");
+        sb.Append("        }\n");
+    }
+
+    protected override void WriteTableListCtorBody(StringBuilder sb, DefTable table, TType valueType)
+    {
+        string valueTypeName = CsharpTemplateExtension.DeclaringTypeName(valueType);
+        sb.Append("        int n = _buf.ReadSize();\n");
+        sb.Append($"        _dataList = new System.Collections.Generic.List<{valueTypeName}>(n);\n");
+        sb.Append("        for(int i = n ; i > 0 ; --i)\n");
+        sb.Append("        {\n");
+        sb.Append($"            {valueTypeName} _v;\n");
+        sb.Append($"            {CsharpBinTemplateExtension.Deserialize("_buf", "_v", valueType)}\n");
+        sb.Append("            _dataList.Add(_v);\n");
+        sb.Append("        }\n");
+        if (table.IsUnionIndex)
+        {
+            sb.Append($"        _dataMapUnion = new {TableUnionMapTypeName(table, valueType)}(n);\n");
+            sb.Append("        foreach(var _v in _dataList)\n");
+            sb.Append("        {\n");
+            sb.Append($"            _dataMapUnion.Add(({TableKeyList(table, "_v")}), _v);\n");
+            sb.Append("        }\n");
+        }
+        else if (table.IndexList.Count > 0)
+        {
+            foreach (var idx in table.IndexList)
+            {
+                sb.Append($"        _dataMap_{idx.IndexField.Name} = new System.Collections.Generic.Dictionary<{CsharpTemplateExtension.DeclaringTypeName(idx.Type)}, {valueTypeName}>(n);\n");
+            }
+            sb.Append("        foreach(var _v in _dataList)\n");
+            sb.Append("        {\n");
+            foreach (var idx in table.IndexList)
+            {
+                sb.Append($"            _dataMap_{idx.IndexField.Name}.Add(_v.{CodeStyle.FormatProperty(idx.IndexField.Name)}, _v);\n");
+            }
+            sb.Append("        }\n");
+        }
+    }
+
+    protected override void WriteTableOneCtorBody(StringBuilder sb, DefTable table, TType valueType)
+    {
+        sb.Append("        int n = _buf.ReadSize();\n");
+        sb.Append("        if (n != 1) throw new SerializationException(\"table mode=one, but size != 1\");\n");
+        sb.Append($"        {CsharpBinTemplateExtension.Deserialize("_buf", "_data", valueType)}\n");
     }
 }

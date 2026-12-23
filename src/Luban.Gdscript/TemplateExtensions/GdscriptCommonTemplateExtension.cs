@@ -22,11 +22,10 @@ using Luban.Defs;
 using Luban.Gdscript.TypeVisitors;
 using Luban.Types;
 using Luban.Utils;
-using Scriban.Runtime;
 
 namespace Luban.Gdscript.TemplateExtensions;
 
-public class GdscriptCommonTemplateExtension : ScriptObject
+public static class GdscriptCommonTemplateExtension
 {
 
     public static string DeclaringTypeName(TType type)

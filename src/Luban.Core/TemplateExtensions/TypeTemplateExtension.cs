@@ -22,11 +22,10 @@ using Luban.CodeFormat;
 using Luban.Defs;
 using Luban.Types;
 using Luban.Utils;
-using Scriban.Runtime;
 
 namespace Luban.TemplateExtensions;
 
-public class TypeTemplateExtension : ScriptObject
+public static class TypeTemplateExtension
 {
     public static bool NeedMarshalBoolPrefix(TType type)
     {
@@ -154,6 +153,11 @@ public class TypeTemplateExtension : ScriptObject
 
     public static string EscapeComment(string comment)
     {
-        return System.Web.HttpUtility.HtmlEncode(comment).ReplaceLineEndings("<br/>");
+        return System.Net.WebUtility.HtmlEncode(comment).ReplaceLineEndings("<br/>");
+    }
+
+    public static string HtmlEscape(string text)
+    {
+        return System.Net.WebUtility.HtmlEncode(text);
     }
 }

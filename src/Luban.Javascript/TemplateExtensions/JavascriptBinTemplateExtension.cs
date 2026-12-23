@@ -19,11 +19,10 @@
 // SOFTWARE.
 
 using Luban.Types;
-using Scriban.Runtime;
 
 namespace Luban.Javascript.TemplateExtensions;
 
-public class JavascriptBinTemplateExtension : ScriptObject
+public static class JavascriptBinTemplateExtension
 {
     public static string Deserialize(string fieldName, string bufName, TType type)
     {

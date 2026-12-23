@@ -19,8 +19,8 @@
 // SOFTWARE.
 
 using Luban.Defs;
+using Luban.Serialization;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace Luban.Schema;
 
@@ -31,18 +31,10 @@ public static class SchemaJsonExporter
 {
     public const int FormatVersion = 2;
 
-    private static readonly JsonSerializerOptions s_options = new()
-    {
-        WriteIndented = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
     public static string Export(GenerationContext ctx)
     {
         var doc = Build(ctx);
-        return JsonSerializer.Serialize(doc, s_options);
+        return JsonSerializer.Serialize(doc, LubanOutputJsonContext.Relaxed.SchemaJsonDocument);
     }
 
     public static SchemaJsonDocument Build(GenerationContext ctx)

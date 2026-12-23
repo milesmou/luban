@@ -18,8 +18,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using Luban.Serialization;
 using System.Globalization;
-using System.Reflection;
 using System.Text.Json;
 using NLog;
 
@@ -133,7 +133,7 @@ public static class MessageCatalog
 
         using var reader = new StreamReader(stream);
         string json = reader.ReadToEnd();
-        var dict = JsonSerializer.Deserialize<Dictionary<string, string>>(json);
+        var dict = JsonSerializer.Deserialize(json, LubanInputJsonContext.Default.DictionaryStringString);
         return dict != null
             ? new Dictionary<string, string>(dict, StringComparer.Ordinal)
             : new Dictionary<string, string>(StringComparer.Ordinal);

@@ -29,11 +29,17 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>disable</Nullable>
         <RootNamespace>Luban.DataExporter.Builtin</RootNamespace>
+        <IsAotCompatible>true</IsAotCompatible>
     </PropertyGroup>
 
     <ItemGroup>
       <ProjectReference Include="..\Luban.Core\Luban.Core.csproj" />
       <ProjectReference Include="..\Luban.DataLoader.Builtin\Luban.DataLoader.Builtin.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <Compile Remove="Xml\**" />
+      <Compile Remove="Yaml\**" />
     </ItemGroup>
 
 </Project>

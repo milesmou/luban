@@ -28,6 +28,8 @@ namespace Luban.DataExporter.Builtin.Binary;
 [DataTarget("bin-offset")]
 public class BinaryRecordOffsetDataTarget : DataTargetBase
 {
+    public override string Name => "bin-offset";
+
     protected override string DefaultOutputFileExt => "bytes";
 
     private void WriteList(DefTable table, List<Record> datas, ByteBuf x)

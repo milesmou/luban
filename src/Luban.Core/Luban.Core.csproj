@@ -29,6 +29,7 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>disable</Nullable>
         <RootNamespace>Luban</RootNamespace>
+        <IsAotCompatible>true</IsAotCompatible>
     </PropertyGroup>
 
     <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
@@ -40,8 +41,13 @@
     </PropertyGroup>
 
     <ItemGroup>
-      <PackageReference Include="NLog" Version="6.2.2" />
-      <PackageReference Include="Scriban" Version="7.6.1" />
+      <Compile Remove="Tmpl\**" />
+      <Compile Remove="Utils\TemplateUtil.cs" />
+      <Compile Remove="Utils\XmlUtil.cs" />
+      <Compile Remove="GlobalConfigLoader.cs" />
+      <Compile Remove="SimpleLauncher.cs" />
+      <Compile Remove="CodeTarget\TemplateCodeTargetBase.cs" />
+      <Compile Remove="CodeTarget\AllInOneTemplateCodeTargetBase.cs" />
     </ItemGroup>
 
     <ItemGroup>

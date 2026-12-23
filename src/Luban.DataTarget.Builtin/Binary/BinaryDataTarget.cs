@@ -27,6 +27,8 @@ namespace Luban.DataExporter.Builtin.Binary;
 [DataTarget("bin")]
 public class BinaryDataTarget : DataTargetBase
 {
+    public override string Name => "bin";
+
     protected override string DefaultOutputFileExt => "bytes";
 
     private void WriteList(DefTable table, List<Record> datas, ByteBuf x)

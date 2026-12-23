@@ -19,8 +19,8 @@
 // SOFTWARE.
 
 using Luban.DataLoader;
+using Luban.Serialization;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace Luban.Diagnostics;
 
@@ -31,14 +31,6 @@ public sealed class DiagnosticReport
 {
     public const int FormatVersion = 1;
 
-    private static readonly JsonSerializerOptions s_options = new()
-    {
-        WriteIndented = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
     public int Version { get; set; } = FormatVersion;
 
     public bool Ok { get; set; }
@@ -47,7 +39,7 @@ public sealed class DiagnosticReport
 
     public List<DiagnosticItem> Errors { get; set; } = new();
 
-    public string ToJson() => JsonSerializer.Serialize(this, s_options);
+    public string ToJson() => JsonSerializer.Serialize(this, LubanOutputJsonContext.Relaxed.DiagnosticReport);
 
     public static DiagnosticReport FromException(Exception e, int exitCode = 1)
     {

@@ -67,7 +67,9 @@ public class DefaultSchemaCollector : SchemaCollectorBase
             {
                 string fileName = table.InputFiles[0];
                 IBeanSchemaLoader schemaLoader = SchemaManager.Ins.CreateBeanSchemaLoader(beanSchemaLoaderName);
-                string fullPath = $"{GenerationContext.GetInputDataPath()}/{fileName}";
+                var (actualRelFile, sheetName) = FileUtil.SplitFileAndSheetName(FileUtil.Standardize(fileName));
+                string fullActualPath = $"{GenerationContext.GetInputDataPath()}/{actualRelFile}";
+                string fullPath = string.IsNullOrEmpty(sheetName) ? fullActualPath : $"{sheetName}@{fullActualPath}";
                 RawBean bean = schemaLoader.Load(fullPath, table.ValueType, table);
                 bean.Groups = new List<string>(table.Groups);
                 Add(bean);

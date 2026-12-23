@@ -20,11 +20,10 @@
 
 using Luban.Javascript.TypeVisitors;
 using Luban.Types;
-using Scriban.Runtime;
 
 namespace Luban.Javascript.TemplateExtensions;
 
-public class JavascriptJsonTemplateExtension : ScriptObject
+public static class JavascriptJsonTemplateExtension
 {
     public static string Deserialize(string fieldName, string jsonVar, TType type)
     {

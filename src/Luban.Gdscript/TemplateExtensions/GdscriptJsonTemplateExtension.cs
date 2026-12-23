@@ -20,11 +20,10 @@
 
 using Luban.Gdscript.TypeVisitors;
 using Luban.Types;
-using Scriban.Runtime;
 
 namespace Luban.Gdscript.TemplateExtensions;
 
-public class GdscriptJsonTemplateExtension : ScriptObject
+public static class GdscriptJsonTemplateExtension
 {
     public static string Deserialize(string fieldName, string jsonVarName, TType type)
     {

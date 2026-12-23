@@ -19,17 +19,20 @@
 // SOFTWARE.
 
 using Luban.CodeTarget;
+using Luban.Types;
 using Luban.Typescript.TemplateExtensions;
-using Scriban;
 
 namespace Luban.Typescript.CodeTarget;
 
 [CodeTarget("typescript-json")]
 public class TypescriptJsonCodeTarget : TypescriptCodeTargetBase
 {
-    protected override void OnCreateTemplateContext(TemplateContext ctx)
+    public override string Name => "typescript-json";
+
+    protected override bool IsBinMode => false;
+
+    protected override string DeserializeExpr(string fieldName, string sourceVar, TType type)
     {
-        base.OnCreateTemplateContext(ctx);
-        ctx.PushGlobal(new TypescriptJsonTemplateExtension());
+        return TypescriptJsonTemplateExtension.Deserialize(fieldName, sourceVar, type);
     }
 }
