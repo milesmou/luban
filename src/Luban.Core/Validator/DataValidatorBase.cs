@@ -26,6 +26,23 @@ namespace Luban.Validator;
 
 public abstract class DataValidatorBase : IDataValidator
 {
+    protected void ReportFailure(string code, params object[] args)
+    {
+        var visitor = DataValidatorContext.CurrentVisitor;
+        var record = visitor.CurrentValidateRecord;
+        var (row, column) = visitor.Position;
+        string message = Diagnostics.MessageCatalog.Format(code, args);
+        NLog.LogManager.GetCurrentClassLogger().Error(message);
+        GenerationContext.Current.LogValidatorFail(this, new Diagnostics.DiagnosticItem
+        {
+            Category = "validation", Code = code, Message = message, File = record.File ?? Source,
+            Sheet = record.Sheet, Row = row > 0 ? row : null, Column = column > 0 ? column : null,
+            Field = visitor.Field, FieldPath = RecordPath,
+            Value = args[1] is DString text ? text.Value : args[1]?.ToString(),
+            Target = code == "error.validator.ref.not_found" ? args[3]?.ToString() : null,
+        });
+    }
+
     public string Args { get; set; }
 
     public abstract void Compile(DefField field, TType type);

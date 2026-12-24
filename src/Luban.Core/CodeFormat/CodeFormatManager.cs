@@ -49,10 +49,6 @@ public class CodeFormatManager
 
     public void Init()
     {
-    }
-
-    public void PostInit()
-    {
         NoneCodeStyle = RegisterCodeStyle("none", "none", "none", "none", "none", "none", "none");
         CsharpDefaultCodeStyle = RegisterCodeStyle("csharp-default", "pascal", "pascal", "pascal", "pascal", "camel", "none");
         JavaDefaultCodeStyle = RegisterCodeStyle("java-default", "pascal", "pascal", "camel", "camel", "camel", "none");
@@ -66,17 +62,17 @@ public class CodeFormatManager
 
     public INamingConventionFormatter CreateFormatter(string formatterName)
     {
-        return CustomBehaviourManager.Ins.CreateBehaviour<INamingConventionFormatter, NamingConventionAttribute>(formatterName);
+        return CustomBehaviourManager.Ins.Create<INamingConventionFormatter>(formatterName);
     }
 
     public ICodeStyle GetCodeStyle(string codeStyleName)
     {
-        return CustomBehaviourManager.Ins.CreateBehaviour<ICodeStyle, CodeStyleAttribute>(codeStyleName);
+        return CustomBehaviourManager.Ins.Create<ICodeStyle>(codeStyleName);
     }
 
     public void RegisterCodeStyle(string name, ICodeStyle codeStyle)
     {
-        CustomBehaviourManager.Ins.RegisterBehaviour(typeof(CodeStyleAttribute), name, 0, () => codeStyle);
+        CustomBehaviourManager.Ins.Register<ICodeStyle>(name, () => codeStyle);
     }
 
     public ICodeStyle RegisterCodeStyle(string name, string namespaceNamingConvention, string typeNamingConvention,

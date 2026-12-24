@@ -24,7 +24,6 @@ using Luban.Typescript.TemplateExtensions;
 
 namespace Luban.Typescript.CodeTarget;
 
-[CodeTarget("typescript-bin")]
 public class TypescriptBinCodeTarget : TypescriptCodeTargetBase
 {
     public override string Name => "typescript-bin";

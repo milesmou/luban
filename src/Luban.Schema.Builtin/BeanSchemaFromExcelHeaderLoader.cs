@@ -26,7 +26,6 @@ using Luban.Utils;
 
 namespace Luban.Schema.Builtin;
 
-[BeanSchemaLoader("default")]
 public class BeanSchemaFromExcelHeaderLoader : IBeanSchemaLoader
 {
     public RawBean Load(string fileName, string beanFullName, RawTable table)

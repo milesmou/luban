@@ -24,9 +24,12 @@ namespace Luban.Pipeline;
 
 public class PipelineArguments
 {
-    public string Target { get; set; }
+    public bool Inspection { get; set; }
+    public bool SchemaOnly { get; set; }
+    public bool DryRun { get; set; }
+    public string DataVersion { get; set; }
 
-    public bool ForceLoadTableDatas { get; set; }
+    public string Target { get; set; }
 
     public List<string> IncludeTags { get; set; }
 
@@ -36,15 +39,11 @@ public class PipelineArguments
 
     public List<string> DataTargets { get; set; }
 
-    public string SchemaCollector { get; set; }
-
     public LubanConfig Config { get; set; }
 
     public List<string> OutputTables { get; set; }
 
     public string TimeZone { get; set; }
-
-    public Dictionary<string, object> CustomArgs { get; set; }
 
     public Dictionary<string, string> Variants { get; set; }
 }

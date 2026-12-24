@@ -24,6 +24,18 @@ using Luban.Types;
 
 namespace Luban.Datas;
 
+// Preserve the source cell for each element of an expanded list, including repeated values.
+public sealed class LocatedValues : List<DType>
+{
+    public List<(int Row, int Column)> Positions { get; } = new();
+
+    public void AddAt(DType value, int row, int column)
+    {
+        Add(value);
+        Positions.Add((row, column));
+    }
+}
+
 public abstract class DType : System.IComparable<DType>
 {
     public abstract void Apply<T>(IDataActionVisitor<T> visitor, T x);

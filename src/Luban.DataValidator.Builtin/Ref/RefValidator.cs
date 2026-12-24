@@ -28,10 +28,9 @@ using Luban.Validator;
 
 namespace Luban.DataValidator.Builtin.Ref;
 
-[Validator("ref")]
-public class RefValidator : DataValidatorBase
+public class RefValidator : DataValidatorBase, ITableReferences
 {
-    private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
+    public IEnumerable<DefTable> References => _compiledTables.Select(t => t.Table);
 
     private List<string> _tables;
 
@@ -87,7 +86,7 @@ public class RefValidator : DataValidatorBase
     public override void Validate(DataValidatorContext ctx, TType type, DType key)
     {
         var genCtx = GenerationContext.Current;
-        var excludeTags = genCtx.ExcludeTags;
+
 
         foreach (var tableInfo in _compiledTables)
         {
@@ -106,15 +105,8 @@ public class RefValidator : DataValidatorBase
                 case TableMode.MAP:
                 {
                     var recordMap = genCtx.GetTableDataInfo(defTable).FinalRecordMap;
-                    if (recordMap.TryGetValue(key, out Record rec))
+                    if (recordMap.ContainsKey(key))
                     {
-                        /*
-                        if (!rec.IsNotFiltered(excludeTags))
-                        {
-                            s_logger.Error("记录 {} = {} (来自文件:{}) 在引用表:{} 中存在，但导出时被过滤了",
-                                RecordPath, key, Source, defTable.FullName);
-                        }
-                        */
                         return;
                     }
                     break;
@@ -122,15 +114,8 @@ public class RefValidator : DataValidatorBase
                 case TableMode.LIST:
                 {
                     var recordMap = genCtx.GetTableDataInfo(defTable).FinalRecordMapByIndexs[field];
-                    if (recordMap.TryGetValue(key, out Record rec))
+                    if (recordMap.ContainsKey(key))
                     {
-                        /*
-                        if (!rec.IsNotFiltered(excludeTags))
-                        {
-                            s_logger.Error("记录 {} = {} (来自文件:{}) 在引用表:{} 中存在，但导出时被过滤了",
-                                RecordPath, key, Source, defTable.FullName);
-                        }
-                        */
                         return;
                     }
                     break;
@@ -142,9 +127,8 @@ public class RefValidator : DataValidatorBase
 
         foreach (var table in _compiledTables)
         {
-            s_logger.Error(MessageCatalog.Format("error.validator.ref.not_found", RecordPath, key, Source, table.Table.FullName));
+            ReportFailure("error.validator.ref.not_found", RecordPath, key, Source, table.Table.FullName);
         }
-        GenerationContext.Current.LogValidatorFail(this);
     }
 
     private static (string TableName, string FieldName, bool IgnoreDefault) ParseRefString(string refStr)

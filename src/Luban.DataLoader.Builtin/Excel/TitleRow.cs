@@ -60,29 +60,13 @@ public class TitleRow
 
     public List<TitleRow> Elements { get; }
 
-    public string Location
-    {
-        get
-        {
-            if (Row != null)
-            {
-                return Row[SelfTitle.FromIndex].ToString();
-            }
-            if (Rows != null)
-            {
-                return Rows[0][SelfTitle.FromIndex].ToString();
-            }
-            if (Fields != null)
-            {
-                return Fields[SelfTitle.SubTitleList[0].Name].Location;
-            }
-            if (Elements != null)
-            {
-                return Elements.Count > 0 ? Elements[0].Location : "无法定位";
-            }
-            return "无法定位";
-        }
-    }
+    public Cell? FirstCell =>
+        Row != null ? Row[SelfTitle.FromIndex] :
+        Rows is { Count: > 0 } ? Rows[0][SelfTitle.FromIndex] :
+        Fields != null ? Fields.Values.FirstOrDefault()?.FirstCell :
+        Elements?.FirstOrDefault()?.FirstCell;
+
+    public string Location => FirstCell?.ToString() ?? "无法定位";
 
     public bool IsBlank
     {

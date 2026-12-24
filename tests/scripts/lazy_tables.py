@@ -31,11 +31,167 @@ def generate():
     run(*base, "-c", "schema-json", "-x", "outputCodeDir=schema")
     schema = json.loads((root / "schema/schema.json").read_text(encoding="utf-8-sig"))
     assert "TbItem" in json.dumps(schema)
-    run(*base, "-f", "--strict", "--errorFormat", "json")
+    run(*base)
+    run(*base, "-c", "cs-bin", "-d", "bin", "--dataVersion", "v1",
+        "-x", "outputCodeDir=cs-bin/versioned", "-x", "outputDataDir=cs-bin/versionedData",
+        "--topModule", "versioned")
+    run(*base, "-c", "gdscript-json", "-d", "json", "--dataVersion", "v1",
+        "-x", "outputCodeDir=gdscript-json/versioned", "-x", "outputDataDir=gdscript-json/versionedData")
     for lang in ["cs-bin", "typescript-bin", "javascript-bin", "gdscript-json"]:
         data = "json" if lang == "gdscript-json" else "bin"
         run(*base, "-c", lang, "-d", data, "-x", f"outputCodeDir={lang}/gen",
             "-x", f"outputDataDir={lang}/data")
+
+
+def check_defaults():
+    def call(*args, status=0, cwd=root):
+        result = subprocess.run([exe, *args], cwd=cwd, capture_output=True)
+        assert result.returncode == status, result
+        return result
+
+    gen = root / "Gen"
+    validation = call()
+    assert not validation.stderr and len(validation.stdout.splitlines()) == 1
+    stats = json.loads(validation.stdout)
+    assert stats["ok"] and stats["tables"] == stats["records"] == 5
+    verbose = call("-v")
+    assert verbose.stderr and json.loads(verbose.stdout) == stats
+    preview = json.loads(call("-c", "typescript-bin", "--dryRun").stdout)
+    assert preview["dryRun"] and preview["created"] == 6
+    assert len(preview["changes"]) == 6 and all(c["action"] == "create" for c in preview["changes"])
+    assert json.loads(call("schema").stdout)["tables"]
+    assert not gen.exists()
+    call("-c", "schema-json")
+    assert (gen / "all/schema-json/schema.json").is_file()
+    assert len(list((gen / "all").iterdir())) == 1
+    call("-c", "typescript-bin")
+    assert (gen / "all/typescript-bin/schema.ts").exists()
+    assert (gen / "all/bin/goods.bin").read_bytes() == (root / "cs-bin/data/goods.bin").read_bytes()
+    stats = json.loads(call("-c", "typescript-bin").stdout)
+    assert stats["reused"] == 5 and stats["unchanged"] == 6 and stats["created"] == 0
+    call("-t", "client", "-c", "cs-bin", "javascript-bin", "gdscript-json")
+    assert {p.name for p in (gen / "client").iterdir()} == {
+        "cs-bin", "javascript-bin", "gdscript-json", "bin", "json"}
+    assert json.loads((gen / "client/json/goods.json").read_bytes())[0]["price"] == 21
+    call("-t", "server", "-c", "cs-bin", "-x", "outputCodeDir=codeonly")
+    assert (root / "codeonly/Tables.cs").is_file() and not (gen / "server").exists()
+    call("-t", "server", "-c", "cs-bin", "-x", "outputCodeDir=codeonly", "outputDataDir=customData")
+    assert (root / "customData/goods.bin").exists()
+    call("-t", "../outside", "-d", "bin", status=1)
+    assert not (root / "outside").exists()
+    call("-d", "bin", "--dryRun", cwd=root / "Data")
+    print("Defaults OK")
+
+
+def check_agent():
+    def invoke(*args, status=0):
+        result = subprocess.run([exe, *args], cwd=root, capture_output=True)
+        assert result.returncode == status, result
+        if status:
+            assert not result.stdout and len(result.stderr.splitlines()) == 1
+            report = json.loads(result.stderr)
+            assert not report["ok"]
+            return report
+        assert not result.stderr and len(result.stdout.splitlines()) == 1
+        return result.stdout
+
+    help_text = subprocess.run([exe, "--help"], cwd=root, capture_output=True, check=True).stderr
+    assert b"--defineGroup" in help_text and b"--manager" in help_text and b"--query" in help_text
+    # Removed flags must fail with a machine-readable CLI error, even without an error-format switch.
+    for flag in ["--dependencies", "-f", "--forceLoadTableDatas", "--incremental", "--incremental=false", "--strict",
+                 "--errorFormat", "--locale", "--help-all", "--tableSchema", "--beanSchema", "--enumSchema"]:
+        assert flag.encode() not in help_text.split()
+        error = invoke(flag, status=1)["errors"][0]
+        assert error["category"] == "cli" and "Unknown option" in error["message"], error
+    invoke()
+    invoke("--defineGroup", "c", "s", "e:optional")
+    tables = json.loads(invoke("list"))
+    assert len(tables) == 5 and tables == json.loads(invoke("--listTables"))
+    assert {"name": "TbItem", "file": "#Item.csv", "key": "id"} in tables
+    assert json.loads(invoke("info", "Item"))["fields"]["id"] == "int"
+    deps = json.loads(invoke("info", "TbShop"))
+    assert deps["dependencies"] == ["TbItem"] and deps["dependents"] == ["TbOrder"], deps
+    assert deps["fields"]["item"] == "int#ref=TbItem"
+    assert deps == json.loads(invoke("--describe", "Shop"))
+    assert json.loads(invoke("get", "Item", "1")) == [{"id": 1, "price": 21}]
+    assert invoke("get", "TbItem") == invoke("--query", "Item", "--id", "1")
+    assert not json.loads(invoke("get", "Item", "2"))
+    assert json.loads(invoke("schema")) == json.loads((root / "schema/schema.json").read_bytes())
+    for ns in ["blue", "red"]:
+        write(f"Names/{ns}/#Item.csv", "##var,id\n##type,int\n,1\n")
+    message = invoke("info", "Item", "--dataDir", "Names", status=1)["errors"][0]["message"]
+    assert "blue.TbItem" in message and "red.TbItem" in message
+    assert json.loads(invoke("info", "blue.Item", "--dataDir", "Names"))["name"] == "blue.TbItem"
+    assert json.loads(invoke("get", "red.TbItem", "1", "--dataDir", "Names")) == [{"id": 1}]
+    assert invoke("--dataDir", "Names", "-c", "cs-bin", status=1)["errors"][0]["code"] == "error.def.table.duplicate_name"
+    for arg in ["--invalid", "--describe", "get", "info"]:
+        assert invoke(arg, status=1)["errors"][0]["category"] == "cli"
+    args = ["-d", "bin", "-x", "outputDataDir=out", "--dataVersion", "1.0"]
+    invoke(*args, "--dryRun")
+    assert not (root / "out").exists()
+    write("out/manual.cs", "keep")
+    invoke(*args)
+    folder = root / "out"
+    assert (folder / "luban.version").read_text() == "1.0"
+    before = {p: p.stat().st_mtime_ns for p in folder.iterdir()}
+    assert json.loads(invoke(*args))["reused"] == 5
+    assert all(p.stat().st_mtime_ns == m for p, m in before.items())
+    # Legacy no-output modes must leave an existing output and its manifest untouched.
+    for option in ["dataExporter=null", "outputSaver=null", "bin.outputSaver=null"]:
+        invoke("-d", "bin", "-x", "outputDataDir=out", "-x", option)
+        assert set(folder.iterdir()) == set(before)
+        assert all(p.stat().st_mtime_ns == m for p, m in before.items())
+    invoke("-d", "bin", "-x", "outputDataDir=ignored", "-x", "dataExporter=null")
+    assert not (root / "ignored").exists()
+    # A change to one CSV should not invalidate the other tables.
+    item = root / "Data/#Item.csv"
+    original = item.read_bytes()
+    item.write_bytes(original.replace(b"21", b"22"))
+    run(exe, "--dataDir", "Data")
+    changed = json.loads(invoke(*args))
+    assert changed["reused"] == 4 and changed["updated"] == 1
+    assert (folder / "goods.bin").read_bytes() != (root / "cs-bin/data/goods.bin").read_bytes()
+    item.write_bytes(original)
+    run(exe, "--dataDir", "Data")
+    invoke(*args, "-o", "TbItem")
+    assert (folder / "tbshop.bin").is_file()
+    write("out/goods.bin", "edited")
+    invoke(*args, status=1)
+    preview = json.loads(invoke(*args, "-x", "bin.fileExt=dat", "--dryRun"))
+    assert preview["created"] == 5 and preview["deleted"] == 4
+    assert len(preview["keptEdited"]) == 1
+    assert (folder / "tbshop.bin").exists()
+    invoke(*args, "-x", "bin.fileExt=dat")
+    assert not (folder / "tbshop.bin").exists()
+    assert (folder / "goods.bin").read_text() == "edited"
+    assert (folder / "manual.cs").read_text() == "keep"
+    invoke("-d", "bin", "json", "-x", "outputDataDir=shared", status=1)
+    assert not (root / "shared").exists()
+    invoke("-d", "bin", "-x", "outputDataDir=Data", status=1)
+    write("StringKey/#Words.csv", "##var,key,value\n##type,string,string\n,abc,hello\n")
+    result = subprocess.run([exe, "--dataDir", "StringKey", "--query", "TbWords", "--id", "abc"],
+                            cwd=root, capture_output=True, check=True)
+    assert json.loads(result.stdout)[0]["value"] == "hello"
+    write("Escape/#Escape.csv", "##var#output=../escape,id\n##type,int\n,1\n")
+    result = subprocess.run([exe, "--dataDir", "Escape", "-t", "all", "-d", "bin",
+                             "-x", "outputDataDir=unsafe"], cwd=root, capture_output=True)
+    assert result.returncode == 1 and not (root / "escape.bin").exists()
+    # Exercise all registered code targets together with isolated output directories.
+    targets = ["cs-bin", "cs-simple-json", "cs-dotnet-json",
+               "javascript-bin", "javascript-json", "typescript-bin",
+               "typescript-json", "gdscript-json", "schema-json"]
+    for removed in ["cs-newtonsoft-json", "cs-editor-json"]:
+        assert removed.encode() not in help_text
+        report = invoke("-c", removed, "-d", "json", "-x", "outputCodeDir=obsolete/code",
+                        "outputDataDir=obsolete/data", status=1)
+        assert removed in json.dumps(report["errors"]), report
+        assert not (root / "obsolete").exists()
+    options = [f"{name}.outputCodeDir=multi/{name}" for name in targets]
+    invoke("-c", *targets, "-d", "bin", "json", "-x", *options,
+           "bin.outputDataDir=multi/bin", "json.outputDataDir=multi/json")
+    for target in [*targets, "bin", "json"]:
+        assert any(p.name != ".luban-manifest.json" for p in (root / "multi" / target).iterdir())
+    print("Agent OK")
 
 
 def check_data_formats():
@@ -51,18 +207,76 @@ def check_data_formats():
     pretty = (root / "pretty/goods.json").read_text(encoding="utf-8-sig")
     assert "\n" in pretty and json.loads(pretty) == json.loads(compact)
     for target in ("bin-offset", "json2", "json-convert"):
-        result = subprocess.run([*base, "-d", target, "-x", "outputDataDir=removed",
-                                 "--errorFormat", "json"], cwd=root, capture_output=True)
+        result = subprocess.run([*base, "-d", target, "-x", "outputDataDir=removed"], cwd=root, capture_output=True)
         assert result.returncode == 1 and target in result.stderr.decode("utf-8"), result
 
 
 def check_diagnostics():
     write("Invalid/#Invalid.csv", '##var,id,price\n##type,int,"int#range=[1,99]"\n,1,100\n')
-    result = subprocess.run([exe, "--dataDir", "Invalid", "-t", "all", "-f", "--strict",
-                             "--errorFormat", "json"], cwd=root, capture_output=True)
+    result = subprocess.run([exe, "--dataDir", "Invalid"], cwd=root, capture_output=True)
     assert result.returncode == 1, result
     report = json.loads(result.stderr)
+    err = report["errors"][0]
+    assert err["file"] and err["fieldPath"] and (err["row"], err["column"], err["field"], err["value"]) == (3, 3, "price", "100"), report
+    result = subprocess.run([exe, "--dataDir", "Invalid", "-d", "bin", "-x", "outputDataDir=bad"],
+                            cwd=root, capture_output=True)
+    assert result.returncode == 1 and not (root / "bad").exists()
     assert report["ok"] is False and report["errors"][0]["category"] == "validation", report
+    for args in [[], ["-c", "cs-bin"], ["-d", "json"], ["--query", "TbInvalid"],
+                 ["-c", "cs-bin", "-x", "outputCodeDir=codeonly"]]:
+        result = subprocess.run([exe, *args], cwd=root / "Invalid", capture_output=True)
+        assert result.returncode == 1 and not (root / "Invalid/Gen").exists(), result
+        assert json.loads(result.stderr)["errors"][0]["category"] == "validation"
+    assert not (root / "Invalid/codeonly").exists()
+    for args in [["list"], ["schema"], ["info", "Invalid"]]:
+        result = subprocess.run([exe, *args], cwd=root / "Invalid", capture_output=True, check=True)
+        assert not result.stderr and json.loads(result.stdout)
+    run(exe, "--dataDir", "Invalid", "-c", "schema-json", "-x", "outputCodeDir=invalidSchema")
+
+
+def check_positions():
+    def error(folder, *args):
+        result = subprocess.run([exe, "--dataDir", folder, *args], cwd=root, capture_output=True)
+        assert result.returncode == 1 and not result.stdout, result
+        return json.loads(result.stderr)["errors"][0]
+
+    write("Groups/#Item.csv", "##var,id\n##type,int\n,1\n")
+    write("Groups/#Shop.csv", "##var#group=s,id,item_id\n##type,int,int#ref=TbItem\n##,ID,Item\n,1,9999\n")
+    err = error("Groups", "-t", "client", "-c", "cs-bin", "-x", "outputCodeDir=blocked")
+    assert not (root / "blocked").exists()
+    assert (err["row"], err["column"], err["field"], err["target"], err["value"]) == (4, 3, "item_id", "TbItem", "9999"), err
+    write("Duplicate/#Item.csv", "##var,id\n##type,int\n,1\n,1\n")
+    err = error("Duplicate")
+    assert err["code"] == "error.data.duplicate_key" and (err["row"], err["column"]) == (4, 2), err
+    write("Parse/#Item.csv", "##var,id\n##type,int\n,abc\n")
+    err = error("Parse")
+    assert (err["row"], err["column"], err["field"], err["value"]) == (3, 2, "id", "abc"), err
+    write("Vertical/#Global.csv", '##column#mode=one,##type,##,\nsize,"int#range=[1,5]",value,9\n')
+    err = error("Vertical")
+    assert (err["row"], err["column"]) == (2, 4), err
+    write("Refs/#Item.csv", "##var,id\n##type,int\n,1\n")
+    write("Refs/#Shop.csv", '##var,id,refs\n##type,int,"(list#sep=|),int#ref=TbItem"\n,1,1|3\n')
+    err = error("Refs")
+    assert err["fieldPath"].endswith(".refs[1]") and err["column"] == 3, err
+    from openpyxl import Workbook
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Level"
+    sheet.append(["##var", "id", "exp"])
+    sheet.append(["##type", "int", "int#range=[1,9]"])
+    sheet.append(["##", "编号", "经验"])
+    sheet.append([None, 1, 5])
+    folder = root / "Sheets"
+    folder.mkdir()
+    for value, category in [(99, "validation"), ("oops", "data")]:
+        sheet["C5"] = value
+        sheet["B5"] = 2
+        book.save(folder / "Tables.xlsx")
+        err = error("Sheets")
+        assert err["file"].endswith("Tables.xlsx") and err["category"] == category, err
+        assert (err["sheet"], err["row"], err["column"], err["field"]) == ("Level", 5, 3, "exp"), err
+    book.close()
+    print("Positions OK")
 
 
 def csharp():
@@ -88,6 +302,10 @@ Luban.ByteBuf Read(string file) {
     if (fail && file == "goods") throw new IOException();
     return new Luban.ByteBuf(File.ReadAllBytes($"cs-bin/data/{file}.bin"));
 }
+try { new versioned.Tables(Read, "old"); throw new Exception(); } catch (InvalidOperationException) { }
+var version = File.ReadAllText("cs-bin/versionedData/luban.version");
+Check(new versioned.Tables(Read, true, version).TbItem[1].Price == 21);
+reads = 0;
 var eager = new Tables(Read);
 Check(reads == 5 && eager.TbOrder[1].Shop_Ref.Item_Ref.Price == 21);
 reads = 0;
@@ -131,10 +349,12 @@ def scripts():
     write("Reader/#Score.csv", "##var#mode=list#index=uid+stage,uid,stage,points\n"
                                "##type,int,int,int\n,1,2,200\n")
     base = [exe, "--dataDir", "Reader", "-t", "all"]
-    run(*base, "-f", "--strict", "--errorFormat", "json")
+    run(*base)
     for lang in ("typescript", "javascript"):
         run(*base, "-c", lang + "-bin", "-d", "bin", "-x", f"outputCodeDir={lang}-bin/probe",
             "-x", f"outputDataDir={lang}-bin/probeData")
+        run(exe, "--dataDir", "Data", "-c", lang + "-json", "-d", "json", "--dataVersion", "v1",
+            "-x", f"outputCodeDir={lang}-bin/json", "-x", f"outputDataDir={lang}-bin/jsonData")
     write("typescript-bin/readonly.ts", """
 import { TbItem } from "./gen/schema"
 import { TbScore } from "./probe/schema"
@@ -148,7 +368,7 @@ export function checkTypes(table: TbItem, scores: TbScore) {
 }
 """)
     run(shutil.which("tsc.cmd") or "tsc", "--strict", "--target", "ES2017", "--lib", "ES2017",
-        "--module", "commonjs", "typescript-bin/readonly.ts", "typescript-bin/probe/schema.ts")
+        "--module", "commonjs", "typescript-bin/readonly.ts", "typescript-bin/probe/schema.ts", "typescript-bin/json/schema.ts")
     write("javascript-bin/package.json", '{"type":"module"}')
     write("test.mjs", """
 import assert from 'node:assert/strict';
@@ -223,6 +443,34 @@ for (const lang of ['javascript', 'typescript']) {
     t.loadAll();
     t.loadAll();
     assert.equal(reads, 5);
+    const json = await import('./' + lang + '-bin/json/schema.js');
+    assert.throws(() => json.Tables.createAsync(async () => [], 'wrong'), /version/);
+    for (const isBin of [true, false]) {
+        let calls = 0, broken = true;
+        const readAsync = async file => {
+            ++calls;
+            if (broken && file === 'goods') throw new Error('offline');
+            return isBin ? new ByteBuf(fs.readFileSync(lang + '-bin/data/' + file + '.bin'))
+                : JSON.parse(fs.readFileSync(lang + '-bin/jsonData/' + file + '.json', 'utf8'));
+        };
+        const a = isBin ? Tables.createAsync(readAsync) : json.Tables.createAsync(readAsync, 'v1');
+        await assert.rejects(a.loadAsync('TbOrder'), /offline/);
+        assert(!a.isLoaded('TbShop'));
+        broken = false;
+        calls = 0;
+        const [order, shop] = await Promise.all([a.loadAsync('TbOrder'), a.loadAsync('TbShop')]);
+        assert.equal(calls, 3);
+        assert.equal(order.get(1).shop_ref, shop.get(1));
+        await a.loadManyAsync(['TbAlpha', 'TbBeta']);
+        assert.equal(a.TbAlpha.get(1).beta_ref.alpha_ref, a.TbAlpha.get(1));
+        assert.notEqual(await a.reloadAsync('TbOrder'), order);
+        a.unloadMany(['TbItem', 'TbAlpha']);
+        assert(!a.isLoaded('TbOrder') && !a.isLoaded('TbBeta'));
+        const pending = a.loadAsync('TbOrder');
+        a.unload('TbItem');
+        await assert.rejects(pending, /cancelled/);
+        assert(!a.isLoaded('TbOrder'));
+    }
     console.log(lang + ' OK');
 }
 """)
@@ -241,6 +489,9 @@ func read(file):
     return JSON.parse_string(FileAccess.get_file_as_string("res://gdscript-json/data/%s.json" % file))
 
 func _initialize():
+    var versioned = preload("res://gdscript-json/versioned/schema.gd").CfgTables
+    assert(versioned.check_version(FileAccess.get_file_as_string("res://gdscript-json/versionedData/luban.version")))
+    assert(not versioned.check_version("old"))
     var eager = Tables.new(read)
     assert(reads == 5 and eager.tbItem.get_item(1).price == 21)
     reads = 0
@@ -265,8 +516,11 @@ func _initialize():
 with tempfile.TemporaryDirectory(prefix="luban-lazy-") as folder:
     root = Path(folder)
     generate()
+    check_defaults()
+    check_agent()
     check_data_formats()
     check_diagnostics()
+    check_positions()
     csharp()
     scripts()
     godot()

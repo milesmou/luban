@@ -33,11 +33,6 @@ public class DataLoaderManager
 
     public static DataLoaderManager Ins => PipelineScope.Current.DataLoaders;
 
-    public void Init()
-    {
-
-    }
-
     public void LoadDatas(GenerationContext ctx)
     {
         var tasks = ctx.Tables.Select(t => Task.Run(() => LoadTable(ctx, t))).ToArray();
@@ -47,7 +42,8 @@ public class DataLoaderManager
     private void LoadTable(GenerationContext ctx, DefTable table)
     {
         string inputDataDir = GenerationContext.GetInputDataPath();
-        var tasks = new List<Task<List<Record>>>();
+        var tasks = new List<Task<(List<Record> Records, string Hash)>>();
+        var hashes = new List<string>();
         foreach (var inputFile in table.InputFiles)
         {
             s_logger.Trace("load table:{} file:{}", table.FullName, inputFile);
@@ -56,19 +52,22 @@ public class DataLoaderManager
             foreach (var atomFile in FileUtil.GetFileOrDirectory(inputDataDir, Path.Combine(inputDataDir, actualFile)))
             {
                 s_logger.Trace("load table:{} atomfile:{}", table.FullName, atomFile);
-                tasks.Add(Task.Run(() => LoadTableFile(table, atomFile, subAssetName, options)));
+                tasks.Add(Task.Run(() => LoadTableFile(table, atomFile, subAssetName, options, ctx.InputHashes != null)));
             }
         }
 
         var records = new List<Record>();
         foreach (var task in tasks)
         {
-            records.AddRange(task.Result);
+            var (rows, hash) = task.Result;
+            records.AddRange(rows);
+            hashes.Add(hash);
         }
+        if (ctx.InputHashes != null) ctx.InputHashes[table] = string.Concat(hashes);
         ctx.AddDataTable(table, records, null);
     }
 
-    public List<Record> LoadTableFile(DefTable table, string file, string subAssetName, Dictionary<string, string> options)
+    private (List<Record>, string) LoadTableFile(DefTable table, string file, string subAssetName, Dictionary<string, string> options, bool incremental)
     {
         try
         {
@@ -80,12 +79,22 @@ public class DataLoaderManager
             string loaderName = options.TryGetValue("loader", out var name) ? name : FileUtil.GetExtensionWithoutDot(file);
             var loader = CreateDataLoader(loaderName);
             using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            loader.Load(file, subAssetName, stream);
+            // Hash exactly the bytes parsed, even if a spreadsheet is open for editing.
+            string hash = null;
+            using var snapshot = incremental ? new MemoryStream() : null;
+            if (snapshot != null)
+            {
+                stream.CopyTo(snapshot);
+                hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                    snapshot.GetBuffer().AsSpan(0, (int)snapshot.Length)));
+                snapshot.Position = 0;
+            }
+            loader.Load(file, subAssetName, (Stream)snapshot ?? stream);
             if (IsMultiRecordFile(file, subAssetName))
             {
-                return loader.ReadMulti(table.ValueTType);
+                return (loader.ReadMulti(table.ValueTType), hash);
             }
-            return new List<Record> { loader.ReadOne(table.ValueTType) };
+            return (new List<Record> { loader.ReadOne(table.ValueTType) }, hash);
         }
         catch (DataCreateException e)
         {
@@ -141,6 +150,6 @@ public class DataLoaderManager
 
     public IDataLoader CreateDataLoader(string loaderName)
     {
-        return CustomBehaviourManager.Ins.CreateBehaviour<IDataLoader, DataLoaderAttribute>(loaderName);
+        return CustomBehaviourManager.Ins.Create<IDataLoader>(loaderName);
     }
 }

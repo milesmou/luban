@@ -26,7 +26,6 @@ using System.Text.Json;
 
 namespace Luban.DataExporter.Builtin.Json;
 
-[DataTarget("json")]
 public class JsonDataTarget : DataTargetBase
 {
     public override string Name => "json";
@@ -59,6 +58,6 @@ public class JsonDataTarget : DataTargetBase
         });
         WriteAsArray(records, jsonWriter, ImplJsonDataVisitor);
         jsonWriter.Flush();
-        return CreateOutputFile($"{table.OutputDataFile}.{OutputFileExt}", Encoding.UTF8.GetString(DataUtil.StreamToBytes(ss)));
+        return CreateOutputFile(TablePath(table), Encoding.UTF8.GetString(DataUtil.StreamToBytes(ss)));
     }
 }

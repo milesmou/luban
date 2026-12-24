@@ -35,6 +35,9 @@ public class DBean : DType
 
     public List<DType> Fields { get; }
 
+    // Positions belong to fields, never to pooled primitive values.
+    public (int Row, int Column)[] Positions { get; init; }
+
     public override string TypeName => "bean";
 
     public DBean(TBean defType, DefBean implType, List<DType> fields)

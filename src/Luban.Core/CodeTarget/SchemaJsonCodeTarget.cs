@@ -28,7 +28,6 @@ namespace Luban.CodeTarget;
 /// Export compiled schema as schema.json. Does not require data loading.
 /// Usage: -c schema-json -x outputCodeDir=... [-x schema-json.outputFile=schema.json]
 /// </summary>
-[CodeTarget("schema-json")]
 public class SchemaJsonCodeTarget : CodeTargetBase
 {
     private static readonly HashSet<string> s_emptyKeywords = new();

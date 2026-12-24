@@ -24,7 +24,6 @@ using Luban.Serialization;
 
 namespace Luban.DataExporter.Builtin.Binary;
 
-[DataTarget("bin")]
 public class BinaryDataTarget : DataTargetBase
 {
     public override string Name => "bin";
@@ -44,6 +43,6 @@ public class BinaryDataTarget : DataTargetBase
     {
         var bytes = new ByteBuf();
         WriteList(table, records, bytes);
-        return CreateOutputFile($"{table.OutputDataFile}.{OutputFileExt}", bytes.CopyData());
+        return CreateOutputFile(TablePath(table), bytes.CopyData());
     }
 }

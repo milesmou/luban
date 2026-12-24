@@ -77,6 +77,11 @@ public class GenerationContext
 
     public string TopModule => Target.TopModule;
 
+    internal ConcurrentDictionary<DefTable, string> InputHashes { get; set; }
+    internal string ExportKey { get; set; }
+
+    public string DataVersion { get; set; }
+
     public List<DefTable> Tables => Assembly.GetAllTables();
 
     private List<DefTypeBase> ExportTypes { get; set; }
@@ -293,11 +298,14 @@ public class GenerationContext
         }
     }
 
-    public void LogValidatorFail(IDataValidator validator)
+    public List<Diagnostics.DiagnosticItem> ValidationErrors { get; } = new();
+
+    public void LogValidatorFail(IDataValidator validator, Diagnostics.DiagnosticItem detail)
     {
         lock (this)
         {
             _failedValidatorTypes.Add(validator.GetType());
+            ValidationErrors.Add(detail);
         }
     }
 

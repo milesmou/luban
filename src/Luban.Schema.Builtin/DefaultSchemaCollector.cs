@@ -24,7 +24,6 @@ using Luban.Utils;
 
 namespace Luban.Schema.Builtin;
 
-[SchemaCollector("default")]
 public class DefaultSchemaCollector : SchemaCollectorBase
 {
     private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();

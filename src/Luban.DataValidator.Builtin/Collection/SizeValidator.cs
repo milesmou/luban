@@ -27,10 +27,8 @@ using Luban.Validator;
 
 namespace Luban.DataValidator.Builtin.Collection;
 
-[Validator("size")]
 public class SizeValidator : DataValidatorBase
 {
-    private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
 
     private LongRange _range;
 
@@ -59,8 +57,7 @@ public class SizeValidator : DataValidatorBase
         long size = _sizeGetter(data);
         if (!_range.CheckInRange(size))
         {
-            s_logger.Error(MessageCatalog.Format("error.validator.size.mismatch", DataValidatorContext.CurrentRecordPath, data, Source, size, _range.RawStr));
-            GenerationContext.Current.LogValidatorFail(this);
+            ReportFailure("error.validator.size.mismatch", DataValidatorContext.CurrentRecordPath, data, Source, size, _range.RawStr);
         }
     }
 }

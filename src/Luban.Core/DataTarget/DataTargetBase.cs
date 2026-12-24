@@ -25,7 +25,7 @@ using System.Text;
 
 namespace Luban.DataTarget;
 
-public abstract class DataTargetBase : IDataTarget
+public abstract class DataTargetBase
 {
     public const string FamilyPrefix = "tableExporter";
 
@@ -40,55 +40,39 @@ public abstract class DataTargetBase : IDataTarget
         }
     }
 
-    public virtual AggregationType AggregationType => AggregationType.Table;
-
-    public virtual bool ExportAllRecords => false;
-
     protected abstract string DefaultOutputFileExt { get; }
 
     private string _outputFileExt;
 
     protected string OutputFileExt => _outputFileExt ??= ResolveOutputFileExt();
 
-    protected DataTargetBase()
-    {
-    }
-
     private string ResolveOutputFileExt()
     {
         string ext = DefaultOutputFileExt;
-        string namespaze = Name;
-        if (string.IsNullOrEmpty(namespaze))
+        string targetName = Name;
+        if (string.IsNullOrEmpty(targetName))
         {
             return ext;
         }
 
         var optionName = BuiltinOptionNames.OutputDataExtension;
-        if (EnvManager.Current.TryGetOption(namespaze, optionName, false, out var optionExt))
+        if (EnvManager.Current.TryGetOption(targetName, optionName, false, out var optionExt))
         {
             if (!string.IsNullOrWhiteSpace(optionExt))
             {
                 ext = optionExt.Trim().TrimStart('.');
                 if (ext.Length == 0 || ext.IndexOfAny(['/', '\\', ':']) >= 0)
                 {
-                    throw new LubanException("error.cli.invalid_xargs", $"{namespaze}.{optionName}={optionExt}");
+                    throw new LubanException("error.cli.invalid_xargs", $"{targetName}.{optionName}={optionExt}");
                 }
             }
         }
         return ext;
     }
 
+    public string TablePath(DefTable table) => $"{table.OutputDataFile}.{OutputFileExt}";
+
     public abstract OutputFile ExportTable(DefTable table, List<Record> records);
-
-    public virtual OutputFile ExportTables(List<DefTable> tables)
-    {
-        throw new NotSupportedException();
-    }
-
-    public virtual OutputFile ExportRecord(DefTable table, Record record)
-    {
-        throw new NotSupportedException();
-    }
 
     private static string GetLineEnding()
     {

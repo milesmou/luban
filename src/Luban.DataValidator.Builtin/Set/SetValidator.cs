@@ -26,10 +26,8 @@ using Luban.Validator;
 
 namespace Luban.DataValidator.Builtin.Set;
 
-[Validator("set")]
 public class SetValidator : DataValidatorBase
 {
-    private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
 
     private LongDataSet _longSet;
     private StringDataSet _stringSet;
@@ -96,8 +94,7 @@ public class SetValidator : DataValidatorBase
     {
         if ((_longSet != null && !_longSet.Contains(_longGetter(data))) || (_stringSet != null && !_stringSet.Contains(_stringGetter(data))))
         {
-            s_logger.Error(MessageCatalog.Format("error.validator.set.not_in_set", RecordPath, data, Source, _valueSetStr));
-            GenerationContext.Current.LogValidatorFail(this);
+            ReportFailure("error.validator.set.not_in_set", RecordPath, data, Source, _valueSetStr);
         }
     }
 }

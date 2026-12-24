@@ -174,9 +174,12 @@ public class ExcelStream
         this._toIndex = this._datas.Count - 1;
     }
 
+    public Cell? NextCell => _curIndex <= _toIndex ? _datas[_curIndex] : null;
+
     public string First => _datas[_curIndex].Value?.ToString();
 
-    public string LastReadDataInfo => _datas[Math.Min(LastReadIndex, _datas.Count - 1)].ToString();
+    public Cell? LastCell => _datas.Count > 0 ? _datas[Math.Clamp(LastReadIndex, 0, _datas.Count - 1)] : null;
+    public string LastReadDataInfo => LastCell?.ToString() ?? "";
 
     private int LastReadIndex { get; set; }
 

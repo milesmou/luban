@@ -19,144 +19,126 @@
 // SOFTWARE.
 
 using Luban.CodeTarget;
+using Luban.CustomBehaviour;
 using Luban.DataTarget;
 using Luban.Defs;
+using Luban.Diagnostics;
 using Luban.OutputSaver;
-using Luban.RawDefs;
 using Luban.Schema;
 using Luban.Validator;
 using NLog;
 
 namespace Luban.Pipeline;
 
-[Pipeline("default")]
-public class DefaultPipeline : IPipeline
+public static class DefaultPipeline
 {
-    private static readonly Logger s_logger = LogManager.GetCurrentClassLogger();
+    private static readonly Logger Log = LogManager.GetCurrentClassLogger();
 
-    private LubanConfig _config;
-
-    private PipelineArguments _args;
-
-    private RawAssembly _rawAssembly;
-
-    private DefAssembly _defAssembly;
-
-    private GenerationContext _genCtx;
-
-    public DefaultPipeline()
+    public static DiagnosticReport Run(PipelineArguments args)
     {
-    }
-
-    public void Run(PipelineArguments args)
-    {
-        _args = args;
-        _config = args.Config;
-        LoadSchema();
-        PrepareGenerationContext();
-        ProcessTargets();
-    }
-
-    protected void LoadSchema()
-    {
-        string schemaCollectorName = _args.SchemaCollector;
-        s_logger.Info("load schema. collector: {}", schemaCollectorName);
-        var schemaCollector = SchemaManager.Ins.CreateSchemaCollector(schemaCollectorName);
-        schemaCollector.SetVariants(_args.Variants);
-        schemaCollector.Load(_config);
-        _rawAssembly = schemaCollector.CreateRawAssembly();
-    }
-
-    protected void PrepareGenerationContext()
-    {
-        s_logger.Debug("prepare generation context");
-        _genCtx = new GenerationContext();
-        _defAssembly = new DefAssembly(_rawAssembly, _args.Target, _args.OutputTables, _config.Groups, _args.Variants);
-
-        var generationCtxBuilder = new GenerationContextBuilder
+        var collector = SchemaManager.Ins.CreateSchemaCollector("default");
+        collector.SetVariants(args.Variants);
+        collector.Load(args.Config);
+        var ctx = new GenerationContext { DataVersion = args.DataVersion };
+        ctx.Init(new GenerationContextBuilder
         {
-            Assembly = _defAssembly,
-            IncludeTags = _args.IncludeTags,
-            ExcludeTags = _args.ExcludeTags,
-            TimeZone = _args.TimeZone,
-        };
-        _genCtx.Init(generationCtxBuilder);
-    }
+            Assembly = new DefAssembly(collector.CreateRawAssembly(), args.Target, args.OutputTables, args.Config.Groups, args.Variants, args.Inspection),
+            IncludeTags = args.IncludeTags,
+            ExcludeTags = args.ExcludeTags,
+            TimeZone = args.TimeZone,
+        });
 
-    protected void LoadDatas()
-    {
-        _genCtx.LoadDatas();
-        DoValidate();
-    }
-
-    protected void DoValidate()
-    {
-        s_logger.Info("validation begin");
-        var v = new DataValidatorContext(_defAssembly);
-        v.ValidateTables(_genCtx.Tables);
-        s_logger.Info("validation end");
-    }
-
-    protected void ProcessTargets()
-    {
-        var tasks = new List<Task>();
-        foreach (string target in _args.CodeTargets)
+        if (args.DataTargets.Count > 0)
         {
-            string codeTargetName = target;
-            tasks.Add(Task.Run(() =>
-            {
-                ICodeTarget m = CodeTargetManager.Ins.CreateCodeTarget(codeTargetName);
-                ProcessCodeTarget(codeTargetName, m);
-            }));
+            ctx.InputHashes = new();
+            // Bump the cache format when serialization rules change.
+            var key = string.Join("\0", "luban-data-v1", Environment.OSVersion.Platform,
+                System.Globalization.CultureInfo.CurrentCulture.Name, TimeZoneInfo.Local.Id,
+                string.Join("\0", Environment.GetCommandLineArgs().Skip(1).Where(a => a != "--dryRun")),
+                SchemaJsonExporter.Export(ctx));
+            ctx.ExportKey = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)));
         }
-
-        if (_args.ForceLoadTableDatas || _args.DataTargets.Count > 0)
+        var report = DiagnosticReport.Success();
+        report.Tables = args.SchemaOnly ? ctx.ExportTables.Count : ctx.Tables.Count;
+        if (!args.SchemaOnly)
         {
-            LoadDatas();
-        }
-
-        if (_args.DataTargets.Count > 0)
-        {
-            string dataExporterName = EnvManager.Current.GetOptionOrDefault("", BuiltinOptionNames.DataExporter, true, "default");
-            s_logger.Debug("dataExporter: {}", dataExporterName);
-            IDataExporter dataExporter = DataTargetManager.Ins.CreateDataExporter(dataExporterName);
-            foreach (string mission in _args.DataTargets)
+            ctx.LoadDatas();
+            Log.Info("validation begin");
+            new DataValidatorContext(ctx.Assembly).ValidateTables(ctx.Tables);
+            Log.Info("validation end");
+            report.Records = ctx.Tables.Sum(table => ctx.GetTableAllDataList(table).Count);
+            if (ctx.AnyValidatorFail)
             {
-                IDataTarget dataTarget = DataTargetManager.Ins.CreateDataTarget(mission);
-                tasks.Add(Task.Run(() => ProcessDataTarget(mission, dataExporter, dataTarget)));
+                report.Ok = false;
+                report.ExitCode = 1;
+                report.Errors = ctx.ValidationErrors.OrderBy(e => e.File).ThenBy(e => e.Row)
+                    .ThenBy(e => e.Column).ThenBy(e => e.FieldPath).ToList();
+                return report;
             }
         }
-        Task.WaitAll(tasks.ToArray());
+
+        // Each task owns its manifest and its async-local code target.
+        if (args.CodeTargets.Count + args.DataTargets.Count == 0) return report;
+        report.Created = report.Updated = report.Deleted = report.Unchanged = report.Reused = 0;
+        if (args.DryRun)
+        {
+            report.DryRun = true;
+            report.Changes = new();
+        }
+        var tasks = args.CodeTargets.Select(name => Task.Run(() => GenerateCode(name, ctx)))
+            .Concat(args.DataTargets.Select(name => Task.Run(() => GenerateData(name, ctx)))).ToArray();
+        Task.WaitAll(tasks);
+        var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var plans = new List<Action>();
+        foreach (var task in tasks)
+        {
+            var output = task.Result;
+            if (output == null || SkipOutput(output.TargetName, BuiltinOptionNames.OutputSaver, "local")) continue;
+            output.IsPartial = args.OutputTables is { Count: > 0 };
+            plans.Add(LocalFileSaver.Plan(output, directories, args.Config.InputDataDir, report));
+        }
+        if (!args.DryRun)
+            foreach (var plan in plans) plan();
+        return report;
     }
 
-    protected void ProcessCodeTarget(string name, ICodeTarget codeTarget)
+    // Legacy null options suppress output entirely. An empty manifest would delete prior files.
+    private static bool SkipOutput(string target, string option, string supported)
     {
-        s_logger.Info("process code target:{} begin", name);
-        var outputManifest = new OutputFileManifest(name, OutputType.Code);
-        GenerationContext.CurrentCodeTarget = codeTarget;
-        codeTarget.ValidateDefinition(_genCtx);
-        codeTarget.Handle(_genCtx, outputManifest);
-
-        Save(outputManifest);
-        s_logger.Info("process code target:{} end", name);
+        string value = EnvManager.Current.GetOptionOrDefault(target, option, true, supported);
+        if (value == "null") return true;
+        if (value != supported) throw new LubanException("error.cli.invalid_xargs", $"{option}={value}");
+        return false;
     }
 
-    protected void ProcessDataTarget(string name, IDataExporter mission, IDataTarget dataTarget)
+    private static OutputFileManifest GenerateCode(string name, GenerationContext ctx)
     {
-        s_logger.Info("process data target:{} begin", name);
-        var outputManifest = new OutputFileManifest(name, OutputType.Data);
-        mission.Handle(_genCtx, dataTarget, outputManifest);
-
-        Save(outputManifest);
-        s_logger.Info("process data target:{} end", name);
+        var target = CustomBehaviourManager.Ins.Create<ICodeTarget>(name);
+        GenerationContext.CurrentCodeTarget = target;
+        var output = new OutputFileManifest(name, OutputType.Code);
+        target.ValidateDefinition(ctx);
+        target.Handle(ctx, output);
+        return output;
     }
 
-    private void Save(OutputFileManifest manifest)
+    private static OutputFileManifest GenerateData(string name, GenerationContext ctx)
     {
-        string name = manifest.TargetName;
-        string outputSaverName = EnvManager.Current.GetOptionOrDefault(name, BuiltinOptionNames.OutputSaver, true, "local");
-        var saver = OutputSaverManager.Ins.GetOutputSaver(outputSaverName);
-        saver.Save(manifest);
-    }
+        var target = CustomBehaviourManager.Ins.Create<DataTargetBase>(name);
+        if (SkipOutput("", BuiltinOptionNames.DataExporter, "default")) return null;
 
+        var output = new OutputFileManifest(name, OutputType.Data);
+        Parallel.ForEach(ctx.ExportTables, table =>
+        {
+            OutputFile Export() => target.ExportTable(table, ctx.GetTableExportDataList(table));
+            output.AddFile(new OutputFile
+            {
+                File = target.TablePath(table),
+                InputKey = ctx.ExportKey + ctx.InputHashes[table],
+                Render = () => Export().GetContentBytes(),
+            });
+        });
+        if (ctx.DataVersion != null)
+            output.AddFile(new OutputFile { File = "luban.version", Content = ctx.DataVersion });
+        return output;
+    }
 }

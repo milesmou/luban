@@ -27,10 +27,8 @@ using Luban.Validator;
 
 namespace Luban.DataValidator.Builtin.Misc;
 
-[Validator("not-default")]
 public class NotDefaultValueValidator : DataValidatorBase
 {
-    private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
 
     public override void Compile(DefField field, TType type)
     {
@@ -41,8 +39,7 @@ public class NotDefaultValueValidator : DataValidatorBase
     {
         if (data.Apply(IsDefaultValueVisitor.Ins))
         {
-            s_logger.Error(MessageCatalog.Format("error.validator.not_default", DataValidatorContext.CurrentRecordPath, data, Source));
-            GenerationContext.Current.LogValidatorFail(this);
+            ReportFailure("error.validator.not_default", DataValidatorContext.CurrentRecordPath, data, Source);
         }
     }
 }

@@ -680,7 +680,7 @@ public static class SheetLoadUtil
                 var row = new List<Cell>();
                 for (int j = 0; j < originRows.Count; j++)
                 {
-                    row.Add(i < originRows[j].Count ? originRows[j][i] : new Cell(j + 1, i, null));
+                    row.Add(i < originRows[j].Count ? originRows[j][i] : new Cell(j, i, null));
                 }
                 finalRows.Add(row);
             }

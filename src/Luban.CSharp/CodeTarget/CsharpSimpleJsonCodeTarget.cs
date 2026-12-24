@@ -27,7 +27,6 @@ using System.Text;
 
 namespace Luban.CSharp.CodeTarget;
 
-[CodeTarget("cs-simple-json")]
 public class CsharpSimpleJsonCodeTarget : CsharpCodeTargetBase
 {
     public override string Name => "cs-simple-json";

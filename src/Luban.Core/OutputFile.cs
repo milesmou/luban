@@ -24,6 +24,9 @@ namespace Luban;
 
 public class OutputFile
 {
+    internal string InputKey { get; init; }
+    internal Func<byte[]> Render { get; init; }
+
     public string File { get; init; }
 
     /// <summary>
@@ -35,6 +38,7 @@ public class OutputFile
 
     public byte[] GetContentBytes()
     {
+        if (Render != null) return Render();
         if (Content is byte[] bytes)
         {
             return bytes;

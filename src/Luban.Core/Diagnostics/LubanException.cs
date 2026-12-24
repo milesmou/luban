@@ -25,6 +25,7 @@ namespace Luban.Diagnostics;
 public class LubanException : Exception
 {
     public string MessageKey { get; }
+    public DiagnosticItem DataOrigin { get; init; }
 
     public object[] Args { get; }
 

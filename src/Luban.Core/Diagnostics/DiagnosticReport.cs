@@ -37,6 +37,17 @@ public sealed class DiagnosticReport
 
     public int ExitCode { get; set; }
 
+    public int? Tables { get; set; }
+    public int? Records { get; set; }
+    public bool? DryRun { get; set; }
+    public int? Created { get; set; }
+    public int? Updated { get; set; }
+    public int? Deleted { get; set; }
+    public int? Unchanged { get; set; }
+    public int? Reused { get; set; }
+    public List<string> KeptEdited { get; set; }
+    public List<OutputChange> Changes { get; set; }
+
     public List<DiagnosticItem> Errors { get; set; } = new();
 
     public string ToJson() => JsonSerializer.Serialize(this, LubanOutputJsonContext.Relaxed.DiagnosticReport);
@@ -62,28 +73,25 @@ public sealed class DiagnosticReport
 
     public static DiagnosticReport Success() => new() { Ok = true, ExitCode = 0 };
 
-    public static DiagnosticReport ValidationFailed(string message = null)
-    {
-        return new DiagnosticReport
-        {
-            Ok = false,
-            ExitCode = 1,
-            Errors =
-            {
-                new DiagnosticItem
-                {
-                    Category = "validation",
-                    Code = "error.cli.validation_fail",
-                    Message = message ?? MessageCatalog.Format("error.cli.validation_fail"),
-                },
-            },
-        };
-    }
-
     private static void Collect(Exception e, List<DiagnosticItem> items)
     {
         if (e == null)
         {
+            return;
+        }
+
+        if (e is AggregateException ae)
+        {
+            foreach (var inner in ae.InnerExceptions)
+            {
+                Collect(inner, items);
+            }
+            return;
+        }
+
+        if (e is IOException io)
+        {
+            items.Add(new DiagnosticItem { Category = "runtime", Code = "error.io", Message = io.Message });
             return;
         }
 
@@ -97,6 +105,11 @@ public sealed class DiagnosticReport
                 File = dce.OriginDataLocation,
                 Location = dce.DataLocationInFile,
                 FieldPath = dce.VariableFullPathStr,
+                Field = dce.Field,
+                Sheet = dce.Sheet,
+                Row = dce.Row,
+                Column = dce.Column,
+                Value = dce.Value,
             });
             return;
         }
@@ -108,7 +121,13 @@ public sealed class DiagnosticReport
                 Category = GuessCategory(le.MessageKey),
                 Code = le.MessageKey,
                 Message = le.Message,
-                File = le.SchemaOrigin?.File,
+                File = le.DataOrigin?.File ?? le.SchemaOrigin?.File,
+                Sheet = le.DataOrigin?.Sheet ?? le.SchemaOrigin?.Sheet,
+                Row = le.DataOrigin?.Row,
+                Column = le.DataOrigin?.Column,
+                Field = le.DataOrigin?.Field,
+                FieldPath = le.DataOrigin?.FieldPath,
+                Value = le.DataOrigin?.Value,
                 Location = le.SchemaOrigin?.Sheet,
                 Args = le.Args is { Length: > 0 }
                     ? le.Args.Select(a => a?.ToString()).ToList()
@@ -117,15 +136,6 @@ public sealed class DiagnosticReport
             if (e.InnerException != null && e.InnerException is not LubanException)
             {
                 Collect(e.InnerException, items);
-            }
-            return;
-        }
-
-        if (e is AggregateException ae)
-        {
-            foreach (var inner in ae.InnerExceptions)
-            {
-                Collect(inner, items);
             }
             return;
         }
@@ -220,6 +230,14 @@ public sealed class DiagnosticItem
     public string Location { get; set; }
 
     public string FieldPath { get; set; }
+    public string Sheet { get; set; }
+    public int? Row { get; set; }
+    public int? Column { get; set; }
+    public string Field { get; set; }
+    public string Value { get; set; }
+    public string Target { get; set; }
 
     public List<string> Args { get; set; }
 }
+
+public sealed record OutputChange(string Action, string Path);

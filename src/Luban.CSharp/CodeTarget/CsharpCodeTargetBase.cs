@@ -199,6 +199,11 @@ public abstract class CsharpCodeTargetBase : CodeTargetBase
         AppendNamespaceBegin(sb, ctx.Target.TopModule);
         sb.Append($"public partial class {ctx.Target.Manager}\n");
         sb.Append("{\n");
+        string versionParameter = ctx.DataVersion == null ? "" : ", string version";
+        string versionArgument = ctx.DataVersion == null ? "" : ", version";
+        string versionCheck = ctx.DataVersion == null ? "" : "if (version != DataVersion) throw new System.InvalidOperationException(\"Data version mismatch, expected \" + DataVersion);";
+        if (ctx.DataVersion != null)
+            sb.Append($"    public const string DataVersion = \"{ctx.DataVersion}\";\n");
         sb.Append($$"""
     private sealed class CacheEntry
     {
@@ -218,10 +223,11 @@ public abstract class CsharpCodeTargetBase : CodeTargetBase
     private readonly System.Collections.Generic.List<string> _pending = new System.Collections.Generic.List<string>();
     private string _owner;
 
-    public {{ctx.Target.Manager}}(System.Func<string, {{LoaderArgType}}> loader) : this(loader, false) { }
+    public {{ctx.Target.Manager}}(System.Func<string, {{LoaderArgType}}> loader{{versionParameter}}) : this(loader, false{{versionArgument}}) { }
 
-    public {{ctx.Target.Manager}}(System.Func<string, {{LoaderArgType}}> loader, bool lazy)
+    public {{ctx.Target.Manager}}(System.Func<string, {{LoaderArgType}}> loader, bool lazy{{versionParameter}})
     {
+        {{versionCheck}}
         _loader = loader;
         if (!lazy) LoadAll();
     }

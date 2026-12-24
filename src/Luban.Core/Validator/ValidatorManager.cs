@@ -29,11 +29,6 @@ public class ValidatorManager
 {
     public static ValidatorManager Ins => PipelineScope.Current.Validators;
 
-    public void Init()
-    {
-
-    }
-
     public void InitValidatorsRecursive(TType type)
     {
         foreach (var (tagName, tagValue) in type.Tags)
@@ -89,14 +84,14 @@ public class ValidatorManager
 
     public IDataValidator CreateDataValidator(string name, string args)
     {
-        var validator = CustomBehaviourManager.Ins.CreateBehaviour<IDataValidator, ValidatorAttribute>(name);
+        var validator = CustomBehaviourManager.Ins.Create<IDataValidator>(name);
         validator.Args = args;
         return validator;
     }
 
     public bool TryCreateDataValidator(string name, string args, out IDataValidator validator)
     {
-        if (CustomBehaviourManager.Ins.TryCreateBehaviour<IDataValidator, ValidatorAttribute>(name, out validator))
+        if (CustomBehaviourManager.Ins.TryCreate<IDataValidator>(name, out validator))
         {
             validator.Args = args;
             return true;

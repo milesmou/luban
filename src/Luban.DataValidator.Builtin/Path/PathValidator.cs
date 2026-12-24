@@ -27,7 +27,6 @@ using Luban.Validator;
 
 namespace Luban.DataValidator.Builtin.Path;
 
-[Validator("path")]
 public class PathValidator : DataValidatorBase
 {
     private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
@@ -142,8 +141,7 @@ public class PathValidator : DataValidatorBase
 
         if (!_pathPattern.ExistPath(_rootDir, value))
         {
-            s_logger.Error(MessageCatalog.Format("error.validator.path.not_found", RecordPath, value, Source));
-            GenerationContext.Current.LogValidatorFail(this);
+            ReportFailure("error.validator.path.not_found", RecordPath, value, Source);
         }
     }
 

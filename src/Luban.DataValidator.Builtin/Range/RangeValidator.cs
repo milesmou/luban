@@ -26,10 +26,8 @@ using Luban.Validator;
 
 namespace Luban.DataValidator.Builtin.Range;
 
-[Validator("range")]
 public class RangeValidator : DataValidatorBase
 {
-    private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
 
     private LongRange _longRange;
     private DoubleRange _doubleRange;
@@ -90,8 +88,7 @@ public class RangeValidator : DataValidatorBase
     {
         if ((_longRange != null && !_longRange.CheckInRange(_longGetter(data))) || (_doubleRange != null && !_doubleRange.CheckInRange(_doubleGetter(data))))
         {
-            s_logger.Error(MessageCatalog.Format("error.validator.range.out_of_range", DataValidatorContext.CurrentRecordPath, data, Source, Args));
-            GenerationContext.Current.LogValidatorFail(this);
+            ReportFailure("error.validator.range.out_of_range", DataValidatorContext.CurrentRecordPath, data, Source, Args);
         }
     }
 }

@@ -18,7 +18,6 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using System.Collections;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -186,36 +185,6 @@ public static class FileUtil
         return bytes;
     }
 
-    public static byte[] ReadAllBytes(string file)
-    {
-        // File.ReadAllBytesAsync 无法读取被打开的excel文件，只好重新实现了一个
-        using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        long count = fs.Length;
-        var bytes = new byte[count];
-        int writeIndex = 0;
-        while (writeIndex < count)
-        {
-            int n = fs.Read(bytes, writeIndex, (int)count - writeIndex);
-            writeIndex += n;
-        }
-        return bytes;
-    }
-
-    public static bool WriteAllBytes(string file, byte[] bytes)
-    {
-        if (File.Exists(file))
-        {
-            var oldBytes = ReadAllBytes(file);
-            if (oldBytes.Length == bytes.Length &&
-                StructuralComparisons.StructuralEqualityComparer.Equals(bytes, oldBytes))
-            {
-                return false;
-            }
-        }
-        File.WriteAllBytes(file, bytes);
-        return true;
-    }
-
     public static async Task WriteAllBytesAsync(string file, byte[] bytes)
     {
         using var fs = new FileStream(file, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite);
@@ -223,25 +192,6 @@ public static class FileUtil
         fs.SetLength(count);
         fs.Seek(0, SeekOrigin.Begin);
         await fs.WriteAsync(bytes);
-    }
-
-    public static void DeleteDirectoryRecursive(string rootDir)
-    {
-        string[] files = Directory.GetFiles(rootDir);
-        string[] dirs = Directory.GetDirectories(rootDir);
-
-        foreach (string file in files)
-        {
-            File.SetAttributes(file, FileAttributes.Normal);
-            File.Delete(file);
-        }
-
-        foreach (string dir in dirs)
-        {
-            DeleteDirectoryRecursive(dir);
-        }
-
-        Directory.Delete(rootDir, false);
     }
 
     public static bool IsIgnoreFile(string baseDir, string file)

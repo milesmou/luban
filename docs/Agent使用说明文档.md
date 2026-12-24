@@ -6,34 +6,71 @@ Luban 从 UTF-8 CSV 和 Excel 工作簿（`.xlsx`）读取表结构与数据，�
 
 ## 1. 从配置表生成代码和数据
 
-以下命令在项目根目录执行，假设 `luban` 已加入 PATH。在 Windows PowerShell 中使用当前目录的程序时，将命令开头的 `luban` 换成 `.\luban.exe`。运行 `luban --help` 查看命令行参数。
+以下命令在项目根目录执行，假设 `luban` 已加入 PATH。在 Windows PowerShell 中使用当前目录的程序时，将命令开头的 `luban` 换成 `.\luban.exe`。运行 `luban --help` 查看全部参数，包括自定义分组和管理类名。
 
-**准备数据。** 新项目可将第 4.1 节的示例保存为 `Data/#Item.csv`。维护已有项目时，先运行以下命令，读取 `Gen/Schema/schema.json` 核对表名、字段、类型和分组，再修改对应的 CSV 或工作表。
+**旧脚本迁移。** 请移除强制加载、严格校验、增量开关、诊断格式、语言和显式 Schema 路径参数。将自定义的结构定义文件按类型改名为 `__tables__`、`__beans__` 或 `__enums__`，保留 `.csv` 或 `.xlsx` 后缀，放在输入根目录或其 `Defines` 子目录。旧参数会触发命令行错误。
+
+默认读取当前工作目录下的 `Data`，没有该目录时读取当前目录。可用 `--dataDir <目录>` 覆盖。已有脚本若依赖扫描整个项目且存在 `Data` 子目录，请显式传入 `--dataDir .`。
+
+- 直接运行 `luban` 会严格校验全部表，向标准输出写入 JSON 摘要，不生成文件。
+- `-c` 自动匹配数据格式。多个目标共用相同格式的数据，混用 Bin 和 JSON 时各导出一份。`schema-json` 只导出结构。单独用 `-d bin` 或 `-d json` 只生成数据。
+- 默认输出到工作目录下的 `Gen/<分组目标>/<代码目标或数据格式>/`。分组目标默认为 `all`。显式指定的 `-d`、`outputCodeDir` 和 `outputDataDir` 优先。
+- 为兼容旧脚本，仅指定代码输出目录且省略 `-d` 和数据目录时只生成代码。要同时生成数据，可补上 `-d bin` 或 `-d json`。
+- 生成运行时代码或数据时始终严格校验，失败时不写入文件。数据导出自动复用未变化的表，可用 `--dryRun` 预览。单独导出 Schema 和查询表结构不加载数据行。
+
+**先查后改。** 新项目可将第 4.1 节的示例保存为 `Data/#Item.csv`。已有项目用 `luban info Item` 查看字段和引用。需要枚举、复用 Bean 或完整结构时再用 `luban schema`。
+
+**修改后直接生成。** 以下命令在写入前严格校验所有表，包括非客户端分组。生成的代码位于 `Gen/client/cs-bin/`，数据位于 `Gen/client/bin/`。只需校验时单独执行 `luban`。行标签过滤会缩小校验范围，使用过滤参数时另做一次不带过滤的校验。
 
 ```bash
-luban --dataDir Data -t all -c schema-json -x outputCodeDir=Gen/Schema
+luban -t client -c cs-bin
 ```
 
-**校验所有分组。** `-f` 加载表数据，`--strict` 将校验失败视为错误。退出码为 0 后再执行生成命令。
+**每个目标使用独立的专用输出目录。** 不要把项目根目录、输入目录或手写源码目录当作输出目录。工具用 `.luban-manifest.json` 记录上次生成的文件及 SHA-256。默认只清理上次登记、本次不再生成且内容未变的文件。其他文件及目录保留。传入 `-x outputSaver.cleanUpOutputDir=false` 可保留过期产物。使用 `-o` 只生成指定表时也会保留其他文件。
+
+首次使用新版时优先选择空目录。已有同名文件内容一致时会纳入管理，内容不同或已被手改时会停止写入，请先备份并移走冲突文件。生成前追加 `--dryRun` 预览新增、修改和删除。不要手改清单，也不要让多个进程同时写同一目录。
+
+### 只读查询
 
 ```bash
-luban --dataDir Data -t all -f --strict --errorFormat json
+luban list
+luban info Item
+luban get Item 1001
+luban get Item
+luban schema
 ```
 
-**生成客户端 C# 代码和二进制数据。** 下例使用默认命名空间 `cfg` 和管理类 `Tables`。示例表会生成 `Gen/Code/Item.cs`、`Gen/Code/TbItem.cs` 和 `Gen/Data/tbitem.bin` 等文件。
+- `list` 返回表名、主键和输入文件。单文件用 `file`，多文件用 `files`。
+- `info` 返回字段类型与校验规则、主键、模式和双向引用。字段注释、分组、别名等附加信息按需出现在 `details`。`dependencies` 是本表直接引用的表，`dependents` 是直接引用本表的表。原独立依赖查询已合并到这里。
+- `get` 先严格校验，再返回记录数组。省略主键返回整表，单主键未命中返回 `[]`。联合索引或多索引表请先取整表。
+- `schema` 将完整结构直接写到标准输出。需要文件时用 `luban -c schema-json`，默认生成 `Gen/all/schema-json/schema.json`。结构查询和结构导出不校验数据行。
+
+子命令紧跟程序名，选项追加在后面，例如 `luban info Skill --dataDir Config`。短名 `Item` 和表名 `TbItem` 均可使用。重名时用 `battle.Item` 或 `battle.TbItem` 消歧。生成代码前仍需保证表短名唯一。一次只运行一个查询，不能同时生成或预览。
+
+旧选项 `--listTables`、`--describe` 和 `--query` 仍可调用对应查询，返回新版紧凑结构。依赖查询脚本请改用 `info` 并读取双向引用数组。
+
+### 增量生成与版本校验
 
 ```bash
-luban --dataDir Data -t client -c cs-bin -d bin -x outputCodeDir=Gen/Code -x outputDataDir=Gen/Data
+luban -c typescript-bin --dataVersion 1.0.0
 ```
 
-**输出目录会自动清理。** 每个目标使用独立的生成目录，包括 Schema 目录。保留目录内其他文件时，追加 `-x outputSaver.cleanUpOutputDir=false`。
+默认保留内容相同的文件及其修改时间。增量生成会在表源文件、导出结构、命令参数及已有数据文件校验值均匹配时跳过该表序列化。首次运行建立缓存，之后摘要中的 `reused` 表示复用数量。更新工作簿会影响其中的所有表。仍会读取并校验数据，代码仍会重新生成到内存。严格校验失败时不写入任何目标。
+
+`--dataVersion` 接受 1 至 128 个英文字母、数字、点、下划线或连字符。由项目指定并在更新数据包时同步调整。工具写出纯文本文件 `luban.version`，与数据一起发布。加载时读取该文件的文本传给管理器。版本不一致时 C# 和 JS、TS 会在读表前抛出异常。GDScript 需主动检查。该版本号用于核对包版本，不能检测包内个别文件被替换的情况。不指定版本时保留原构造方式。两种方式的 Bin 和 JSON 表内容格式相同。
+
+| 启用版本后 | 调用示例 |
+| --- | --- |
+| C# | `new cfg.Tables(loader, true, version)` 或 `new cfg.Tables(loader, version)` |
+| JS 和 TS | `new Tables(loader, true, version)` 或 `Tables.createAsync(loaderAsync, version)` |
+| GDScript | `Schema.CfgTables.check_version(version)` 返回 `true` 后再创建管理器 |
 
 ## 2. 选择生成目标
 
 | 用途 | 代码目标 `-c` | 数据目标 `-d` |
 | --- | --- | --- |
 | 二进制加载 | `cs-bin`、`typescript-bin`、`javascript-bin` | `bin` |
-| JSON 加载 | `cs-simple-json`、`cs-dotnet-json`、`cs-newtonsoft-json`、`typescript-json`、`javascript-json`、`gdscript-json` | `json` |
+| JSON 加载 | `cs-simple-json`、`cs-dotnet-json`、`typescript-json`、`javascript-json`、`gdscript-json` | `json` |
 | 查看表结构 | `schema-json` | 省略 |
 
 **数据文件的后缀和排版**
@@ -42,18 +79,20 @@ luban --dataDir Data -t client -c cs-bin -d bin -x outputCodeDir=Gen/Code -x out
 - `-d json` 默认使用紧凑排版，例如 `[{"id":1,"name":"木剑"}]`。指定 `-x json.compact=false` 可生成带缩进的 JSON。此选项仅影响表数据。
 
 ```bash
-luban --dataDir Data -t all -c cs-bin -d bin -x bin.fileExt=bytes -x outputCodeDir=Gen/Bytes/Code -x outputDataDir=Gen/Bytes/Data
-luban --dataDir Data -t all -c gdscript-json -d json -x json.compact=false -x outputCodeDir=Gen/Gd/Code -x outputDataDir=Gen/Gd/Data
+luban -c cs-bin -x bin.fileExt=bytes -x outputCodeDir=Gen/Bytes/Code -x outputDataDir=Gen/Bytes/Data
+luban -c gdscript-json -x json.compact=false -x outputCodeDir=Gen/Gd/Code -x outputDataDir=Gen/Gd/Data
 ```
 
-还可选择代码目标 `cs-editor-json`。用 `--topModule` 设置命名空间，用 `--manager` 设置管理类名。
+C# 默认使用 `cs-bin` 搭配 `-d bin`。需要 JSON 时，使用 Luban.SimpleJSON 的项目选择 `cs-simple-json`，使用 System.Text.Json 的项目选择 `cs-dotnet-json`。两者读取相同的 JSON 数组，切换时需同步修改加载函数，示例见第 6.1 节。
+
+用 `--topModule` 设置命名空间，用 `--manager` 设置管理类名。
 
 `-t` 可选 `all`、`client`（c）、`server`（s）、`editor`（e）。使用 `-g` 指定分组，例如 `-t custom -g c,s`。
 
-一次生成多种语言时，重复传入 `-c`，并为每种语言指定输出目录。以下示例共用一份二进制数据。
+一次生成多种语言时，在 `-c` 后列出目标即可。以下示例共用一份二进制数据。
 
 ```bash
-luban --dataDir Data -t all -c cs-bin -c typescript-bin -c javascript-bin -d bin -x cs-bin.outputCodeDir=out/cs -x typescript-bin.outputCodeDir=out/ts -x javascript-bin.outputCodeDir=out/js -x bin.outputDataDir=out/bin
+luban -c cs-bin typescript-bin javascript-bin
 ```
 
 ## 3. 扫描目录与表命名
@@ -75,7 +114,7 @@ luban --dataDir Data -t all -c cs-bin -c typescript-bin -c javascript-bin -d bin
   - `#Item.csv` → `TbItem`（Bean `Item`）
   - `#Item-道具表.csv` → `TbItem`（注释 `道具表`）
   - `battle/#Skill.csv` → `battle.TbSkill`（Bean `battle.Skill`）
-  - 子目录名会作为命名空间，建议使用英文标识符命名。
+  - 子目录名会作为命名空间，**禁止使用中文或含空格的子目录名**存放配置表。
 
 ### 3.3 可选全局 Schema 文件（自动发现）
 仅当需要跨表复用的自定义 `bean`、多态继承或强类型 `enum` 时才需要创建，放置于 `<dataDir>` 或 `<dataDir>/Defines` 下自动加载：
@@ -134,7 +173,7 @@ app_title,string,应用标题,Demo
 - 自定义输出文件名：`##var#output=custom_items,id,name`
 
 ### 4.6 在 `__enums__.csv` 中定义枚举
-多列组使用 `[开头,,,,结尾]` 且首尾名称一致（含 `*` 前缀）：
+多列组必须使用 `[开头,,,,结尾]` 且首尾名称一致（含 `*` 前缀）：
 ```csv
 ##var,full_name,comment,flags,group,tags,unique,[*items,,,,*items]
 ##var,,,,,,,name,alias,value,comment,tags
@@ -149,7 +188,7 @@ app_title,string,应用标题,Demo
 
 ### 5.1 常用类型写法（写在 `##type` 行）
 - 基础类型：`bool`, `byte`, `short`, `int`, `long`, `float`, `double`, `string`, `datetime`
-- 可空类型：`int?`, `string?`, `MyBean?`
+- 可空类型：`int?`, `string?`, `MyBean?`。容器元素不可为空，不能写 `list,int?`。
 - 容器类型（CSV 中含逗号的类型写法须用双引号包裹，用 `#sep=` 指定单元内分隔符）：
   - `"list,int"` / `"(list#sep=|),string"`
   - `"array,int"` / `"set,string"`
@@ -241,20 +280,22 @@ tables.unload_all()
 
 `typescript-bin` 和 `javascript-bin` 会把 `ByteBuf` 写进生成的模块。升级后重新生成代码，从同一个模块导入 `ByteBuf` 与 `Tables`。使用原生 ES 模块的 JS 项目可写 `import { ByteBuf, Tables } from './schema.js'`。
 
-如果平台通过异步接口获取资源，可以先把所需的二进制文件及其依赖放入缓存，再同步读表。以下示例对应默认文件名 `tbitem.bin`。
+小游戏平台可直接传入项目的异步资源读取函数。以下示例未指定版本，`readBytes` 返回包含 `Uint8Array` 或 `ArrayBuffer` 的 Promise。
 
 ```js
 import { ByteBuf, Tables } from './schema.js'
 
-export function createTables(files) {
-    // files 为 Map，键为文件名，值为原始二进制数据。
-    return new Tables(name => {
-        const bytes = files.get(name + '.bin')
-        if (!bytes) throw new Error('配置尚未就绪 ' + name)
-        return new ByteBuf(bytes)
-    }, true)
+export async function openShop(readBytes) {
+    const tables = Tables.createAsync(async file => new ByteBuf(await readBytes(file + '.bin')))
+    await tables.loadAsync('TbShop') // 自动加载引用的 TbItem
+    await tables.loadManyAsync(['TbShop', 'TbItem'])
+    await tables.reloadAsync('TbShop')
+    tables.unloadMany(['TbShop', 'TbItem'])
+    return tables
 }
 ```
+
+异步管理器按需加载，访问同步属性前需等待对应的加载完成。传入表名，加载器收到不带后缀的文件名，包含 `#output` 设置。JSON 目标使用相同 API，加载器返回解析后的数组。并发加载共享请求，失败后可重试。卸载会使涉及该表的在途批次失败，已发出的平台请求仍可能完成。重载会先卸载该表及引用它的缓存，调用方需重新获取旧引用。
 
 每次加载都用原始数据创建新读取器，避免复用已读到末尾的游标。传入 `Uint8Array` 子视图时直接传视图本身，以保留偏移和长度。内置解码支持中文和 Emoji，无需 `TextDecoder`、DOM 或 Node.js 的 `Buffer`。长整数沿用 JS 的 `number`，精确整数范围为 ±(2⁵³ − 1)，超出范围且要求精确的编号建议使用字符串。
 
@@ -267,7 +308,17 @@ export function createTables(files) {
 
 ## 7. 读取校验结果
 
-使用 `--errorFormat json` 时，从标准错误流中读取 JSON 诊断。退出码为 1 时，遍历 `errors`，按 `file`、`location` 和 `fieldPath` 定位报错，结合 `message` 修正数据后重新执行第 1 节的严格校验。
+默认不输出横幅或过程日志。成功时退出码为 0，标准输出只有一条紧凑 JSON。失败时退出码为 1，标准错误输出 JSON，标准输出为空。人工排查可加 `-v`，此时日志也写入标准错误。诊断消息跟随系统语言，自动化脚本应使用 `code` 分类。
+
+校验摘要中的 `tables` 和 `records` 表示检查的表数与记录数。生成摘要另含 `created`、`updated`、`deleted`、`unchanged`。其中 `reused` 属于 `unchanged`，统计不含内部清单。`--dryRun` 返回预计数量和 `changes` 操作路径列表，不写盘。`keptEdited` 列出保留的手改过期文件。
+
+遍历 `errors` 查看错误。可定位到单元格时，`row` 和 `column` 从 1 开始，包含表头和首列，XLSX 同时返回 `sheet`。`field` 是字段名，`fieldPath` 是记录中的路径，`value` 以文本保留失败值，外键错误的 `target` 指向引用表。例如以下错误定位到商店表 C4。
+
+```json
+{"code":"error.validator.ref.not_found","file":"#Shop.csv","row":4,"column":3,"field":"item_id","value":"9999","target":"TbItem"}
+```
+
+单元格内的复合类型共用该格位置，联合主键冲突指向重复记录的首个键列。无法确定行列时查看 `location`、`fieldPath` 和 `message`。
 
 | 错误关键词 | 原因 | 修复动作 |
 | :--- | :--- | :--- |

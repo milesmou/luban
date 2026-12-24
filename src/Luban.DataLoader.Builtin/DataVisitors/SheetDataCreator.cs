@@ -328,11 +328,11 @@ class SheetDataCreator : ITypeFuncVisitor<RowColumnSheet, TitleRow, DType>
         return false;
     }
 
-    private List<DType> CreateBeanFields(DefBean bean, RowColumnSheet sheet, TitleRow row)
+    private DBean CreateBean(TBean type, DefBean bean, RowColumnSheet sheet, TitleRow row)
     {
+        var positions = new (int, int)[bean.HierarchyFields.Count];
         var list = new List<DType>();
         foreach (DefField f in bean.HierarchyFields)
-
         {
             string fname = f.Name;
             if (!TryGetBeanField(row, f, out var field))
@@ -341,21 +341,24 @@ class SheetDataCreator : ITypeFuncVisitor<RowColumnSheet, TitleRow, DType>
             }
             try
             {
+                if (field.FirstCell is { } cell) positions[list.Count] = (cell.Row + 1, cell.Column + 1);
                 list.Add(f.CType.Apply(this, sheet, field));
             }
             catch (DataCreateException dce)
             {
+                if (field.FirstCell is { } origin) dce.SetCell(origin.Row + 1, origin.Column + 1, origin.Value);
                 dce.Push(bean, f);
                 throw;
             }
             catch (Exception e)
             {
                 var dce = new DataCreateException(e, $"Sheet:{sheet.SheetName} 字段:{fname} 位置:{field.Location}");
+                if (field.FirstCell is { } origin) dce.SetCell(origin.Row + 1, origin.Column + 1, origin.Value);
                 dce.Push(bean, f);
                 throw dce;
             }
         }
-        return list;
+        return new DBean(type, bean, list) { Positions = positions };
     }
 
     public DType Accept(TBean type, RowColumnSheet sheet, TitleRow row)
@@ -402,7 +405,7 @@ class SheetDataCreator : ITypeFuncVisitor<RowColumnSheet, TitleRow, DType>
                 DefBean implType = DataUtil.GetImplTypeByNameOrAlias(originBean, subType);
                 if (valueTitle == null)
                 {
-                    return new DBean(type, implType, CreateBeanFields(implType, sheet, row));
+                    return CreateBean(type, implType, sheet, row);
                 }
 
                 sep += valueTitle.SelfTitle.Sep;
@@ -410,7 +413,7 @@ class SheetDataCreator : ITypeFuncVisitor<RowColumnSheet, TitleRow, DType>
                 {
                     TBean implBeanType = TBean.Create(type.IsNullable, implType, null);
                     DBean implData = dataParser.ParseBean(implBeanType, valueTitle.Row, valueTitle);
-                    return new DBean(type, implType, implData.Fields);
+                    return new DBean(type, implType, implData.Fields) { Positions = implData.Positions };
                 }
 
                 if (valueTitle.Rows != null)
@@ -439,7 +442,7 @@ class SheetDataCreator : ITypeFuncVisitor<RowColumnSheet, TitleRow, DType>
                 }
             }
 
-            return new DBean(type, originBean, CreateBeanFields(originBean, sheet, row));
+            return CreateBean(type, originBean, sheet, row);
         }
         if (row.Elements != null)
         {
@@ -489,24 +492,27 @@ class SheetDataCreator : ITypeFuncVisitor<RowColumnSheet, TitleRow, DType>
         {
             throw new LubanException("error.excel.array_need_multirow", row.SelfTitle.Name);
         }
-        if (row.Fields != null)
+        if (row.Fields != null || row.Elements != null)
         {
-            var datas = new List<DType>(row.Fields.Count);
-            var sortedFields = row.Fields.Values.ToList();
-            sortedFields.Sort((a, b) => a.SelfTitle.FromIndex - b.SelfTitle.FromIndex);
-            foreach (var field in sortedFields)
+            var elements = row.Elements ?? row.Fields.Values.OrderBy(f => f.SelfTitle.FromIndex)
+                .Where(f => !f.IsBlank).ToList();
+            var values = new LocatedValues();
+            foreach (var element in elements)
             {
-                if (field.IsBlank)
+                var cell = element.FirstCell;
+                try
                 {
-                    continue;
+                    var value = elementType.Apply(this, sheet, element);
+                    values.AddAt(value, cell?.Row + 1 ?? 0, cell?.Column + 1 ?? 0);
                 }
-                datas.Add(elementType.Apply(this, sheet, field));
+                catch (Exception e) when (e is not DataCreateException && cell.HasValue)
+                {
+                    var error = new DataCreateException(e, element.Location);
+                    error.SetCell(cell.Value.Row + 1, cell.Value.Column + 1, cell.Value.Value);
+                    throw error;
+                }
             }
-            return datas;
-        }
-        if (row.Elements != null)
-        {
-            return row.Elements.Select(e => elementType.Apply(this, sheet, e)).ToList();
+            return values;
         }
         throw new LubanException("error.internal.unexpected");
     }

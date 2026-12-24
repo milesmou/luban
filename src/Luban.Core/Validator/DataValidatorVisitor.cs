@@ -35,6 +35,8 @@ public class DataValidatorVisitor : TypeActionVisitorAdaptor<DType>
     public DataValidatorContext Ctx { get; }
 
     public Record CurrentValidateRecord { get; set; }
+    public (int Row, int Column) Position { get; private set; }
+    public string Field { get; private set; }
 
     public DataValidatorVisitor(DataValidatorContext ctx)
     {
@@ -52,6 +54,8 @@ public class DataValidatorVisitor : TypeActionVisitorAdaptor<DType>
                 continue;
             }
             CurrentValidateRecord = r;
+            Field = null;
+            Position = default;
             DBean data = r.Data;
             _path.Clear();
             _path.Push(table.FullName);
@@ -72,38 +76,20 @@ public class DataValidatorVisitor : TypeActionVisitorAdaptor<DType>
 
     private void AcceptListLike(TType elementType, List<DType> eles)
     {
-        if (elementType.Validators.Count > 0)
+        if (elementType.Validators.Count == 0 && !elementType.IsBean && !elementType.IsCollection) return;
+        var parent = Position;
+        for (int i = 0; i < eles.Count; ++i)
         {
-            int index = 0;
-            foreach (var value in eles)
-            {
-                _path.Push(index++);
-                foreach (var v in elementType.Validators)
-                {
-                    if (value == null)
-                    {
-                        continue;
-                    }
-                    v.Validate(Ctx, elementType, value);
-                    elementType.Apply(this, value);
-                }
-                _path.Pop();
-            }
-        }
-
-        if (elementType.IsBean || elementType.IsCollection)
-        {
-            int index = 0;
-            foreach (var value in eles)
-            {
-                if (value == null)
-                {
-                    continue;
-                }
-                _path.Push(index++);
-                elementType.Apply(this, value);
-                _path.Pop();
-            }
+            var value = eles[i];
+            if (value == null) continue;
+            _path.Push(i);
+            if (eles is LocatedValues located && i < located.Positions.Count && located.Positions[i].Row > 0)
+                Position = located.Positions[i];
+            foreach (var validator in elementType.Validators)
+                validator.Validate(Ctx, elementType, value);
+            if (elementType.IsBean || elementType.IsCollection) elementType.Apply(this, value);
+            Position = parent;
+            _path.Pop();
         }
     }
 
@@ -119,7 +105,11 @@ public class DataValidatorVisitor : TypeActionVisitorAdaptor<DType>
                 i++;
                 continue;
             }
+            var parentPosition = Position;
+            var parentField = Field;
+            if (beanData.Positions?[i] is { Row: > 0 } position) Position = position;
             var defField = defFields[i++];
+            Field = defField.Name;
             _path.Push(defField.Name);
 
             var fieldType = defField.CType;
@@ -132,6 +122,8 @@ public class DataValidatorVisitor : TypeActionVisitorAdaptor<DType>
                 }
             }
             fieldType.Apply(this, fieldValue);
+            Field = parentField;
+            Position = parentPosition;
             _path.Pop();
         }
     }

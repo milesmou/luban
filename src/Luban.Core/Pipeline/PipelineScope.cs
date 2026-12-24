@@ -23,8 +23,6 @@ using Luban.CodeFormat.NamingConventionFormatters;
 using Luban.CodeTarget;
 using Luban.CustomBehaviour;
 using Luban.DataLoader;
-using Luban.DataTarget;
-using Luban.OutputSaver;
 using Luban.Schema;
 using Luban.Validator;
 
@@ -39,7 +37,6 @@ namespace Luban.Pipeline;
 public sealed class PipelineScope : IDisposable
 {
     private static readonly AsyncLocal<PipelineScope> s_current = new();
-    private static readonly List<Action<PipelineScope>> s_moduleRegistrars = new();
 
     // Per async-flow so concurrent code targets under the same scope do not overwrite each other.
     private readonly AsyncLocal<ICodeTarget> _currentCodeTarget = new();
@@ -53,22 +50,9 @@ public sealed class PipelineScope : IDisposable
 
     public static bool HasCurrent => s_current.Value != null;
 
-    public static void RegisterModuleRegistrar(Action<PipelineScope> registrar)
-    {
-        lock (s_moduleRegistrars)
-        {
-            if (!s_moduleRegistrars.Contains(registrar))
-            {
-                s_moduleRegistrars.Add(registrar);
-            }
-        }
-    }
-
     public EnvManager Env { get; }
 
     public LubanConfig Config { get; set; }
-
-    public IPipeline Pipeline { get; set; }
 
     public GenerationContext GenerationContext { get; set; }
 
@@ -88,15 +72,7 @@ public sealed class PipelineScope : IDisposable
 
     public CodeFormatManager CodeFormat { get; }
 
-    public CodeTargetManager CodeTargets { get; }
-
-    public DataTargetManager DataTargets { get; }
-
     public DataLoaderManager DataLoaders { get; }
-
-    public OutputSaverManager OutputSavers { get; }
-
-    public PipelineManager Pipelines { get; }
 
     public ValidatorManager Validators { get; }
 
@@ -106,25 +82,18 @@ public sealed class PipelineScope : IDisposable
         CustomBehaviour = new CustomBehaviourManager();
         Schema = new SchemaManager();
         CodeFormat = new CodeFormatManager();
-        CodeTargets = new CodeTargetManager();
-        DataTargets = new DataTargetManager();
         DataLoaders = new DataLoaderManager();
-        OutputSavers = new OutputSaverManager();
-        Pipelines = new PipelineManager();
         Validators = new ValidatorManager();
     }
 
-    public static PipelineScope Create(Dictionary<string, string> options)
-    {
-        return Create(options, registerModules: true);
-    }
-
-    public static PipelineScope Create(Dictionary<string, string> options, bool registerModules)
+    public static PipelineScope Create(Dictionary<string, string> options, Action<PipelineScope> register = null)
     {
         var scope = new PipelineScope(options);
         using (scope.Enter())
         {
-            scope.Initialize(registerModules);
+            scope.RegisterCoreBehaviours();
+            register?.Invoke(scope);
+            scope.CodeFormat.Init();
         }
         return scope;
     }
@@ -174,47 +143,14 @@ public sealed class PipelineScope : IDisposable
         }
     }
 
-    private void Initialize(bool registerModules)
-    {
-        Schema.Init();
-        CodeFormat.Init();
-        CodeTargets.Init();
-        OutputSavers.Init();
-        DataLoaders.Init();
-        Validators.Init();
-        DataTargets.Init();
-        Pipelines.Init();
-        CustomBehaviour.Init();
-
-        RegisterCoreBehaviours();
-
-        if (registerModules)
-        {
-            Action<PipelineScope>[] registrars;
-            lock (s_moduleRegistrars)
-            {
-                registrars = s_moduleRegistrars.ToArray();
-            }
-            foreach (var registrar in registrars)
-            {
-                registrar(this);
-            }
-        }
-
-        CodeFormat.PostInit();
-    }
-
     private void RegisterCoreBehaviours()
     {
-        CustomBehaviour.RegisterBehaviour<NamingConventionAttribute>("camel", () => new CamelCaseFormatter());
-        CustomBehaviour.RegisterBehaviour<NamingConventionAttribute>("none", () => new NoneFormatter());
-        CustomBehaviour.RegisterBehaviour<NamingConventionAttribute>("pascal", () => new PascalCaseFormatter());
-        CustomBehaviour.RegisterBehaviour<NamingConventionAttribute>("snake", () => new SnakeCaseFormatter());
-        CustomBehaviour.RegisterBehaviour<NamingConventionAttribute>("upper", () => new UpperCaseFormatter());
+        CustomBehaviour.Register<INamingConventionFormatter>("camel", () => new CamelCaseFormatter());
+        CustomBehaviour.Register<INamingConventionFormatter>("none", () => new NoneFormatter());
+        CustomBehaviour.Register<INamingConventionFormatter>("pascal", () => new PascalCaseFormatter());
+        CustomBehaviour.Register<INamingConventionFormatter>("snake", () => new SnakeCaseFormatter());
+        CustomBehaviour.Register<INamingConventionFormatter>("upper", () => new UpperCaseFormatter());
 
-        CustomBehaviour.RegisterBehaviour<CodeTargetAttribute>("schema-json", () => new SchemaJsonCodeTarget());
-        CustomBehaviour.RegisterBehaviour<OutputSaverAttribute>("local", () => new LocalFileSaver());
-        CustomBehaviour.RegisterBehaviour<OutputSaverAttribute>("null", () => new NullSaver());
-        CustomBehaviour.RegisterBehaviour<PipelineAttribute>("default", () => new DefaultPipeline());
+        CustomBehaviour.Register<ICodeTarget>("schema-json", () => new SchemaJsonCodeTarget());
     }
 }

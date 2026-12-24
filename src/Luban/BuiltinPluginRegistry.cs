@@ -20,7 +20,6 @@
 
 using Luban.CodeTarget;
 using Luban.CSharp.CodeTarget;
-using Luban.DataExporter.Builtin;
 using Luban.DataExporter.Builtin.Binary;
 using Luban.DataExporter.Builtin.Json;
 using Luban.DataLoader;
@@ -45,20 +44,15 @@ namespace Luban;
 
 public static class BuiltinPluginRegistry
 {
-    public static void RegisterAll()
-    {
-        PipelineScope.RegisterModuleRegistrar(RegisterScope);
-    }
-
     public static void RegisterScope(PipelineScope scope)
     {
         var cb = scope.CustomBehaviour;
         var schema = scope.Schema;
 
         // Schema (xlsx + csv only, no XML schema)
-        cb.RegisterBehaviour<SchemaCollectorAttribute>("default", () => new DefaultSchemaCollector());
-        cb.RegisterBehaviour<BeanSchemaLoaderAttribute>("default", () => new BeanSchemaFromExcelHeaderLoader());
-        cb.RegisterBehaviour<TableImporterAttribute>("default", () => new DefaultTableImporter());
+        cb.Register<ISchemaCollector>("default", () => new DefaultSchemaCollector());
+        cb.Register<IBeanSchemaLoader>("default", () => new BeanSchemaFromExcelHeaderLoader());
+        cb.Register<ITableImporter>("default", () => new DefaultTableImporter());
 
         string[] schemaExts = ["xlsx", "csv"];
         schema.RegisterSchemaLoaderCreator("table", schemaExts, () => new ExcelSchemaLoader());
@@ -66,39 +60,34 @@ public static class BuiltinPluginRegistry
         schema.RegisterSchemaLoaderCreator("enum", schemaExts, () => new ExcelSchemaLoader());
 
         // Data loaders (xlsx + UTF-8 csv only)
-        cb.RegisterBehaviour<DataLoaderAttribute>("xlsx", () => new ExcelRowColumnDataSource());
-        cb.RegisterBehaviour<DataLoaderAttribute>("csv", () => new ExcelRowColumnDataSource());
+        cb.Register<IDataLoader>("xlsx", () => new ExcelRowColumnDataSource());
+        cb.Register<IDataLoader>("csv", () => new ExcelRowColumnDataSource());
 
-        // Data exporters & targets (Bin + JSON only)
-        cb.RegisterBehaviour<DataExporterAttribute>("default", () => new DefaultDataExporter());
-        cb.RegisterBehaviour<DataExporterAttribute>("null", () => new NullDataExporter());
-
-        cb.RegisterBehaviour<DataTargetAttribute>("bin", () => new BinaryDataTarget());
-        cb.RegisterBehaviour<DataTargetAttribute>("json", () => new JsonDataTarget());
+        // Data targets
+        cb.Register<DataTargetBase>("bin", () => new BinaryDataTarget());
+        cb.Register<DataTargetBase>("json", () => new JsonDataTarget());
 
         // Validators
-        cb.RegisterBehaviour<ValidatorAttribute>("index", () => new IndexValidator());
-        cb.RegisterBehaviour<ValidatorAttribute>("size", () => new SizeValidator());
-        cb.RegisterBehaviour<ValidatorAttribute>("not-default", () => new NotDefaultValueValidator());
-        cb.RegisterBehaviour<ValidatorAttribute>("path", () => new PathValidator());
-        cb.RegisterBehaviour<ValidatorAttribute>("range", () => new RangeValidator());
-        cb.RegisterBehaviour<ValidatorAttribute>("ref", () => new RefValidator());
-        cb.RegisterBehaviour<ValidatorAttribute>("set", () => new SetValidator());
-        cb.RegisterBehaviour<ValidatorAttribute>("regex", () => new RegexValidator());
+        cb.Register<IDataValidator>("index", () => new IndexValidator());
+        cb.Register<IDataValidator>("size", () => new SizeValidator());
+        cb.Register<IDataValidator>("not-default", () => new NotDefaultValueValidator());
+        cb.Register<IDataValidator>("path", () => new PathValidator());
+        cb.Register<IDataValidator>("range", () => new RangeValidator());
+        cb.Register<IDataValidator>("ref", () => new RefValidator());
+        cb.Register<IDataValidator>("set", () => new SetValidator());
+        cb.Register<IDataValidator>("regex", () => new RegexValidator());
 
         // Code targets (C# + TypeScript + JavaScript + GDScript)
-        cb.RegisterBehaviour<CodeTargetAttribute>("cs-bin", () => new CsharpBinCodeTarget());
-        cb.RegisterBehaviour<CodeTargetAttribute>("cs-simple-json", () => new CsharpSimpleJsonCodeTarget());
-        cb.RegisterBehaviour<CodeTargetAttribute>("cs-dotnet-json", () => new CsharpDotnetJsonCodeTarget());
-        cb.RegisterBehaviour<CodeTargetAttribute>("cs-newtonsoft-json", () => new CsharpNewtonSoftJsonCodeTarget());
-        cb.RegisterBehaviour<CodeTargetAttribute>("cs-editor-json", () => new CsharpEditorJsonCodeTarget());
+        cb.Register<ICodeTarget>("cs-bin", () => new CsharpBinCodeTarget());
+        cb.Register<ICodeTarget>("cs-simple-json", () => new CsharpSimpleJsonCodeTarget());
+        cb.Register<ICodeTarget>("cs-dotnet-json", () => new CsharpDotnetJsonCodeTarget());
 
-        cb.RegisterBehaviour<CodeTargetAttribute>("typescript-bin", () => new Typescript.CodeTarget.TypescriptBinCodeTarget());
-        cb.RegisterBehaviour<CodeTargetAttribute>("typescript-json", () => new TypescriptJsonCodeTarget());
+        cb.Register<ICodeTarget>("typescript-bin", () => new Typescript.CodeTarget.TypescriptBinCodeTarget());
+        cb.Register<ICodeTarget>("typescript-json", () => new TypescriptJsonCodeTarget());
 
-        cb.RegisterBehaviour<CodeTargetAttribute>("javascript-bin", () => new Javascript.CodeTarget.TypescriptBinCodeTarget());
-        cb.RegisterBehaviour<CodeTargetAttribute>("javascript-json", () => new JavascriptJsonCodeTarget());
+        cb.Register<ICodeTarget>("javascript-bin", () => new Javascript.CodeTarget.TypescriptBinCodeTarget());
+        cb.Register<ICodeTarget>("javascript-json", () => new JavascriptJsonCodeTarget());
 
-        cb.RegisterBehaviour<CodeTargetAttribute>("gdscript-json", () => new GdscriptJsonCodeTarget());
+        cb.Register<ICodeTarget>("gdscript-json", () => new GdscriptJsonCodeTarget());
     }
 }

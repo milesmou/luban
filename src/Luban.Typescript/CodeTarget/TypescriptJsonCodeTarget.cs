@@ -24,7 +24,6 @@ using Luban.Typescript.TemplateExtensions;
 
 namespace Luban.Typescript.CodeTarget;
 
-[CodeTarget("typescript-json")]
 public class TypescriptJsonCodeTarget : TypescriptCodeTargetBase
 {
     public override string Name => "typescript-json";

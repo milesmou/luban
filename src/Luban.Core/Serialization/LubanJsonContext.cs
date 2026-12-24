@@ -36,7 +36,7 @@ internal sealed partial class LubanInputJsonContext : JsonSerializerContext
 }
 
 [JsonSourceGenerationOptions(
-    WriteIndented = true,
+    WriteIndented = false,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(DiagnosticReport))]
@@ -46,7 +46,7 @@ internal sealed partial class LubanOutputJsonContext : JsonSerializerContext
 {
     public static readonly LubanOutputJsonContext Relaxed = new(new JsonSerializerOptions
     {
-        WriteIndented = true,
+        WriteIndented = false,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,

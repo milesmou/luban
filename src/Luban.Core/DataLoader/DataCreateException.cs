@@ -26,6 +26,20 @@ public class DataCreateException : System.Exception
 {
     private List<(DefBean, DefField)> VariablePath { get; } = new();
 
+    public string Sheet { get; set; }
+    public int? Row { get; private set; }
+    public int? Column { get; private set; }
+    public string Value { get; private set; }
+    public string Field => VariablePath.FirstOrDefault().Item2?.Name;
+
+    public void SetCell(int row, int column, object value)
+    {
+        if (Row != null) return;
+        Row = row;
+        Column = column;
+        Value = value?.ToString();
+    }
+
     public string OriginDataLocation { get; set; }
 
     public string DataLocationInFile { get; }

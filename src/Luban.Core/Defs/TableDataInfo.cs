@@ -28,6 +28,21 @@ public class TableDataInfo
 {
     private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
 
+    private static LubanException DuplicateKey(DefTable table, string field, int index, object value, Record record, Record first)
+    {
+        var (row, column) = record.Data.Positions?[index] ?? default;
+        return new LubanException("error.data.duplicate_key", table.FullName, field, value, record.Source, first.Source)
+        {
+            DataOrigin = new DiagnosticItem
+            {
+                File = record.File ?? record.Source, Sheet = record.Sheet,
+                Row = row > 0 ? row : null, Column = column > 0 ? column : null,
+                Field = field, FieldPath = $"{table.FullName}.{field}",
+                Value = value is DString text ? text.Value : value.ToString(),
+            }
+        };
+    }
+
     public DefTable Table { get; }
 
     public List<Record> MainRecords { get; }
@@ -110,7 +125,7 @@ public class TableDataInfo
                     DType key = r.Data.Fields[table.IndexFieldIdIndex];
                     if (!recordMap.TryAdd(key, r))
                     {
-                        throw new LubanException("error.data.duplicate_key", table.FullName, table.Index, key, r.Source, recordMap[key].Source);
+                        throw DuplicateKey(table, table.Index, table.IndexFieldIdIndex, key, r, recordMap[key]);
                     }
                 }
                 if (patchRecords != null && patchRecords.Count > 0)
@@ -154,7 +169,7 @@ public class TableDataInfo
                         var unionKeys = table.IndexList.Select(idx => r.Data.Fields[idx.IndexFieldIdIndex]).ToList();
                         if (!unionRecordMap.TryAdd(unionKeys, r))
                         {
-                            throw new LubanException("error.data.duplicate_key", table.FullName, table.Index, StringUtil.CollectionToString(unionKeys), r.Source, unionRecordMap[unionKeys].Source);
+                            throw DuplicateKey(table, table.Index, table.IndexList[0].IndexFieldIdIndex, StringUtil.CollectionToString(unionKeys), r, unionRecordMap[unionKeys]);
                         }
                     }
 
@@ -180,7 +195,7 @@ public class TableDataInfo
                             DType key = r.Data.Fields[indexInfo.IndexFieldIdIndex];
                             if (!recordMap.TryAdd(key, r))
                             {
-                                throw new LubanException("error.data.duplicate_key", table.FullName, indexInfo.IndexField.Name, key, r.Source, recordMap[key].Source);
+                                throw DuplicateKey(table, indexInfo.IndexField.Name, indexInfo.IndexFieldIdIndex, key, r, recordMap[key]);
                             }
                         }
                         recordMapByIndexs.Add(indexInfo.IndexField.Name, recordMap);

@@ -28,7 +28,6 @@ using System.Text.RegularExpressions;
 
 namespace Luban.Schema.Builtin;
 
-[TableImporter("default")]
 public class DefaultTableImporter : ITableImporter
 {
     private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();

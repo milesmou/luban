@@ -112,7 +112,7 @@ public sealed class Logger : ILogger
 
         lock (s_lock)
         {
-            bool useColor = !Console.IsOutputRedirected && level >= LogLevel.Warn;
+            bool useColor = !Console.IsErrorRedirected && level >= LogLevel.Warn;
             ConsoleColor prevFg = default;
             ConsoleColor prevBg = default;
             if (useColor)
@@ -136,7 +136,7 @@ public sealed class Logger : ILogger
 
             try
             {
-                Console.Out.WriteLine(line);
+                Console.Error.WriteLine(line);
             }
             finally
             {
@@ -230,5 +230,5 @@ public static class LogManager
 
     public static Logger GetCurrentClassLogger() => Logger.Shared;
 
-    public static void Flush() => Console.Out.Flush();
+    public static void Flush() => Console.Error.Flush();
 }

@@ -180,7 +180,6 @@
   "error.schema.group_reserved": "group 为保留属性，只能用于 table 或 var 定义，是否用错? 如在 excel 中请使用 &group=xxx",
   "error.schema.seq_typo": "字段切割应该用 'sep'，而不是 'seq'，请检查是否拼写错误",
   "error.schema.invalid_orientation": "orientation 属性值只能为 row|r|column|c",
-  "warn.schema.loader_exists": "schema loader 创建器已存在. type:{0} priority:{1} extName:{2}",
   "warn.schema.duplicate_const_alias": "常量别名 '{0}' 重复: '{1}' 与 '{2}'",
 
   "error.codegen.preserved_keyword": "类型 `{0}` 的名称是保留关键字",
@@ -200,7 +199,6 @@
   "error.codegen.collection_ref_fail": "解析 '{0}' 的 ref 失败",
   "error.codegen.type_mapper_option": "类型 {1} 的 type mapper 中未找到选项 '{0}'，target:{2} codeTarget:{3}",
   "error.behaviour.not_exists": "behaviour:{0} 类型:{1} 不存在",
-  "warn.behaviour.ignored": "Behaviour 类型:{0} 名称:{1} 优先级:{2} 被忽略",
 
   "error.validator.ref.empty": "字段:{0} ref 不能为空",
   "error.validator.ref.refgroup_index": "refgroup:'{0}' index:'{1}' 必须为空",

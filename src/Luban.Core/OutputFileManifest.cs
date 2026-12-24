@@ -32,6 +32,8 @@ public class OutputFileManifest
 
     public OutputType OutputType { get; }
 
+    internal bool IsPartial { get; set; }
+
     private readonly List<OutputFile> _dataFiles = new();
 
     public IReadOnlyList<OutputFile> DataFiles => _dataFiles;

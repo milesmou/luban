@@ -26,7 +26,6 @@ using System.Text;
 
 namespace Luban.Gdscript.CodeTarget;
 
-[CodeTarget("gdscript-json")]
 public class GdscriptJsonCodeTarget : GdscriptCodeTargetBase
 {
     public override string Name => "gdscript-json";
@@ -213,6 +212,11 @@ public class GdscriptJsonCodeTarget : GdscriptCodeTargetBase
         // Manager
         string fullManagerName = TypeUtil.MakeFullName(ctx.Target.TopModule, ctx.Target.Manager);
         sb.Append($"class {GdscriptCommonTemplateExtension.StrFullName(fullManagerName)}:\n");
+        if (ctx.DataVersion != null)
+        {
+            sb.Append($"    const DATA_VERSION = \"{ctx.DataVersion}\"\n");
+            sb.Append("    static func check_version(version: String) -> bool:\n        return version == DATA_VERSION\n");
+        }
         sb.Append("    var _loader: Callable\n    var _cache: Dictionary = {}\n");
         foreach (var table in ctx.ExportTables)
         {

@@ -87,7 +87,7 @@ public class DefAssembly
         return _constAliases.TryGetValue(alias, out value);
     }
 
-    public DefAssembly(RawAssembly assembly, string target, List<string> outputTables, List<RawGroup> groupDefs, Dictionary<string, string> variants)
+    public DefAssembly(RawAssembly assembly, string target, List<string> outputTables, List<RawGroup> groupDefs, Dictionary<string, string> variants, bool inspection = false)
     {
         _targets = assembly.Targets;
         Target = GetTarget(target);
@@ -128,7 +128,7 @@ public class DefAssembly
         {
             var table = new DefTable(p);
             AddType(table);
-            AddCfgTable(table);
+            AddCfgTable(table, inspection);
         }
 
         _targets.AddRange(assembly.Targets);
@@ -192,22 +192,23 @@ public class DefAssembly
 
     private readonly Dictionary<string, DefRefGroup> _refGroups = new();
 
-    public Dictionary<string, DefTable> TablesByName { get; } = new();
+    private readonly Dictionary<string, DefTable> _tablesByName = new();
 
     public Dictionary<string, DefTable> TablesByFullName { get; } = new();
 
 
     private readonly Dictionary<(DefTypeBase, bool), TType> _cacheDefTTypes = new();
 
-    public void AddCfgTable(DefTable table)
+    private void AddCfgTable(DefTable table, bool inspection)
     {
         if (!TablesByFullName.TryAdd(table.FullName, table))
         {
             throw new LubanException(table.Source, "error.def.table.duplicated", table.FullName);
         }
-        if (!TablesByName.TryAdd(table.Name, table))
+        // Only read-only commands can disambiguate names without generating conflicting manager members.
+        if (!inspection && !_tablesByName.TryAdd(table.Name, table))
         {
-            throw new LubanException(table.Source, "error.def.table.duplicate_name", table.FullName, TablesByName[table.Name].FullName);
+            throw new LubanException(table.Source, "error.def.table.duplicate_name", table.FullName, _tablesByName[table.Name].FullName);
         }
     }
 

@@ -40,9 +40,27 @@ public class PipelineScopeTests
     }
 
     [Fact]
+    public void Factories_AreTypedAndScoped()
+    {
+        using var first = PipelineScope.Create(new(), scope =>
+        {
+            scope.CustomBehaviour.Register<ICodeTarget>("example", () => new StubCodeTarget("example"));
+            scope.CustomBehaviour.Register<string>("example", () => "independent");
+        });
+        using var second = PipelineScope.Create(new());
+
+        var registry = first.CustomBehaviour;
+        Assert.Equal("independent", registry.Create<string>("example"));
+        Assert.NotSame(registry.Create<ICodeTarget>("example"), registry.Create<ICodeTarget>("example"));
+        Assert.False(second.CustomBehaviour.TryCreate<ICodeTarget>("example", out _));
+        Assert.Throws<ArgumentException>(() => registry.Register<string>("example", () => "duplicate"));
+        Assert.True(second.CustomBehaviour.TryCreate<ICodeTarget>("schema-json", out _));
+    }
+
+    [Fact]
     public async Task TaskRun_Inherits_Current()
     {
-        using var scope = PipelineScope.Create(new Dictionary<string, string> { ["k"] = "v" }, registerModules: false);
+        using var scope = PipelineScope.Create(new Dictionary<string, string> { ["k"] = "v" });
         using (scope.Enter())
         {
             Assert.Same(scope, PipelineScope.Current);
@@ -66,8 +84,8 @@ public class PipelineScopeTests
     [Fact]
     public void NestedEnter_Restores_Parent()
     {
-        using var outer = PipelineScope.Create(new Dictionary<string, string> { ["k"] = "outer" }, registerModules: false);
-        using var inner = PipelineScope.Create(new Dictionary<string, string> { ["k"] = "inner" }, registerModules: false);
+        using var outer = PipelineScope.Create(new Dictionary<string, string> { ["k"] = "outer" });
+        using var inner = PipelineScope.Create(new Dictionary<string, string> { ["k"] = "inner" });
 
         using (outer.Enter())
         {
@@ -87,8 +105,8 @@ public class PipelineScopeTests
     [Fact]
     public async Task ConcurrentScopes_DoNotLeak()
     {
-        using var scopeA = PipelineScope.Create(new Dictionary<string, string> { ["k"] = "a" }, registerModules: false);
-        using var scopeB = PipelineScope.Create(new Dictionary<string, string> { ["k"] = "b" }, registerModules: false);
+        using var scopeA = PipelineScope.Create(new Dictionary<string, string> { ["k"] = "a" });
+        using var scopeB = PipelineScope.Create(new Dictionary<string, string> { ["k"] = "b" });
 
         using (scopeA.Enter())
         {
@@ -140,7 +158,7 @@ public class PipelineScopeTests
     [Fact]
     public void Run_AttachesCurrent_OnDetachedThread()
     {
-        using var scope = PipelineScope.Create(new Dictionary<string, string> { ["k"] = "run" }, registerModules: false);
+        using var scope = PipelineScope.Create(new Dictionary<string, string> { ["k"] = "run" });
         PipelineScope seen = null;
         var thread = new Thread(() =>
         {
@@ -157,7 +175,7 @@ public class PipelineScopeTests
     [Fact]
     public async Task ConcurrentCodeTargets_DoNotOverwrite_CurrentCodeTarget()
     {
-        using var scope = PipelineScope.Create(new Dictionary<string, string>(), registerModules: false);
+        using var scope = PipelineScope.Create(new Dictionary<string, string>());
         var targetA = new StubCodeTarget("a");
         var targetB = new StubCodeTarget("b");
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

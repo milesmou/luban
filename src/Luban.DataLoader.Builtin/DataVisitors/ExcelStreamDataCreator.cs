@@ -202,22 +202,16 @@ class ExcelStreamDataCreator : ITypeFuncVisitor<ExcelStream, DType>
         return DataUtil.CreateDateTime(d.ToString());
     }
 
-    private List<DType> CreateBeanFields(DefBean bean, ExcelStream stream)
+    private DBean CreateBean(TBean type, DefBean bean, ExcelStream stream)
     {
+        var positions = new (int, int)[bean.HierarchyFields.Count];
         var list = new List<DType>();
         foreach (DefField f in bean.HierarchyFields)
         {
             try
             {
-                //string sep = f.Tags.TryGetValue("tag", out var s) ? s : null;
-                //if (string.IsNullOrWhiteSpace(sep))
-                //{
+                if (stream.NextCell is { } cell) positions[list.Count] = (cell.Row + 1, cell.Column + 1);
                 list.Add(f.CType.Apply(this, stream));
-                //}
-                //else
-                //{
-                //    list.Add(f.CType.Apply(this, new ExcelStream(stream.ReadCell(), sep)));
-                //}
             }
             catch (DataCreateException dce)
             {
@@ -227,11 +221,12 @@ class ExcelStreamDataCreator : ITypeFuncVisitor<ExcelStream, DType>
             catch (Exception e)
             {
                 var dce = new DataCreateException(e, stream.LastReadDataInfo);
+                if (stream.LastCell is { } cell) dce.SetCell(cell.Row + 1, cell.Column + 1, cell.Value);
                 dce.Push(bean, f);
                 throw dce;
             }
         }
-        return list;
+        return new DBean(type, bean, list) { Positions = positions };
     }
 
     public DType Accept(TBean type, ExcelStream x)
@@ -258,7 +253,7 @@ class ExcelStreamDataCreator : ITypeFuncVisitor<ExcelStream, DType>
                 return null;
             }
             DefBean implType = DataUtil.GetImplTypeByNameOrAlias(originBean, subType);
-            return new DBean(type, implType, CreateBeanFields(implType, x));
+            return CreateBean(type, implType, x);
         }
         else
         {
@@ -280,7 +275,7 @@ class ExcelStreamDataCreator : ITypeFuncVisitor<ExcelStream, DType>
                     }
                 }
             }
-            return new DBean(type, originBean, CreateBeanFields(originBean, x));
+            return CreateBean(type, originBean, x);
         }
     }
 
@@ -299,11 +294,24 @@ class ExcelStreamDataCreator : ITypeFuncVisitor<ExcelStream, DType>
     // 因为貌似没意义？
     public List<DType> ReadList(TType type, TType eleType, ExcelStream stream)
     {
-        var datas = new List<DType>();
         stream = TrySep(type, stream);
+        List<DType> datas = eleType.Validators.Count == 0 ? new() : new LocatedValues();
         while (!stream.TryReadEOF())
         {
-            datas.Add(eleType.Apply(this, stream));
+            var cell = stream.NextCell;
+            try
+            {
+                var value = eleType.Apply(this, stream);
+                if (datas is LocatedValues located && cell is { } origin)
+                    located.AddAt(value, origin.Row + 1, origin.Column + 1);
+                else datas.Add(value);
+            }
+            catch (Exception e) when (e is not DataCreateException && cell.HasValue)
+            {
+                var error = new DataCreateException(e, cell.Value.ToString());
+                error.SetCell(cell.Value.Row + 1, cell.Value.Column + 1, cell.Value.Value);
+                throw error;
+            }
         }
         return datas;
     }

@@ -17,7 +17,7 @@
 
 - **小游戏二进制加载**：`typescript-bin` 和 `javascript-bin` 在生成的 `schema.ts` 或 `schema.js` 中直接导出 `ByteBuf` 和 `Tables`，接收 `ArrayBuffer` 或 `Uint8Array`。内置 UTF-8 解码，无需 DOM、Node.js 或第三方运行时库。
 
-- **运行时加载**：默认全量加载。构造管理器时传入第二个参数 `true` 可启用懒加载，支持按表预加载、查询缓存、卸载与重载。详见 [Agent 使用说明第 6 节](./docs/Agent使用说明文档.md#6-加载生成的数据)。
+- **运行时加载**：默认全量加载。构造管理器时传入第二个参数 `true` 可启用懒加载，支持按表预加载、查询缓存、卸载与重载。JS 和 TS 支持异步加载及批量卸载。详见 [Agent 使用说明第 6 节](./docs/Agent使用说明文档.md#6-加载生成的数据)。
 
 - **极小单文件 NativeAOT**：全静态编译、零反射、无外部 DLL/模板依赖（Windows `win-x64` 单个 `luban.exe` 约 **6.96 MB**），第三方 NuGet 依赖仅保留 `ExcelDataReader`。
 - **命令行配置**：内置默认分组与目标（`all` / `client` / `server` / `editor`），所有配置均可通过默认值 + 命令行参数控制。
@@ -25,7 +25,7 @@
   - `.xlsx`：自动按工作表（Sheet）独立成表，直接使用 Sheet 名作为表名。
   - `.csv`：支持 `#表名[-注释].csv` 自动导入，强制 **UTF-8** 编码校验，彻底杜绝 GBK/ANSI 乱码隐患。
   - 支持在 A1 单元格直接声明 `#mode=one|list|map`、`#index=...`、`#group=...`、`#output=...`。
-- **聚焦常用目标**：内置 C#、TypeScript、JavaScript、GDScript 纯 C# 代码生成器与 `bin` / `json` 导出，完整保留全部数据校验器与 `schema-json` / `--errorFormat json` 机器可读诊断。
+- **聚焦常用目标**：内置 C#、TypeScript、JavaScript、GDScript 纯 C# 代码生成器与 `bin` / `json` 导出，完整保留全部数据校验器与 `schema-json` 结构导出及 JSON 诊断。
 
 ---
 
@@ -33,7 +33,7 @@
 
 | 类别 | 内置支持 |
 | :--- | :--- |
-| **代码生成 (`-c`)** | `cs-bin`, `cs-simple-json`, `cs-dotnet-json`, `cs-newtonsoft-json`, `cs-editor-json`, `typescript-bin`, `typescript-json`, `javascript-bin`, `javascript-json`, `gdscript-json`, `schema-json` |
+| **代码生成 (`-c`)** | `cs-bin`, `cs-simple-json`, `cs-dotnet-json`, `typescript-bin`, `typescript-json`, `javascript-bin`, `javascript-json`, `gdscript-json`, `schema-json` |
 | **数据导出 (`-d`)** | `bin`（默认 `.bin`）、`json`（默认紧凑 `.json`） |
 | **数据源 & Schema** | `.xlsx`（OpenXML）、`.csv`（强制 UTF-8，固定 `,` 分隔） |
 | **数据校验器** | `ref`, `range`, `set`, `size`, `index`, `regex`, `not-default`, `path` |
@@ -72,7 +72,7 @@
 - **自定义输出文件名**：`##var#output=custom_name`
 
 ### 4. 可选全局 Schema 表
-当项目需要跨表复用的自定义 `bean`、多态继承或强类型 `enum` 时，可在 `<dataDir>` 或 `<dataDir>/Defines` 下放置 `__enums__.xlsx/.csv`、`__beans__.xlsx/.csv`、`__tables__.xlsx/.csv`，工具会自动发现加载（也可通过 `--enumSchema` / `--beanSchema` / `--tableSchema` 显式指定）。
+当项目需要跨表复用的自定义 `bean`、多态继承或强类型 `enum` 时，可在 `<dataDir>` 或 `<dataDir>/Defines` 下放置 `__enums__.xlsx/.csv`、`__beans__.xlsx/.csv`、`__tables__.xlsx/.csv`，工具按约定文件名自动加载。
 
 ---
 
@@ -86,56 +86,63 @@
 ### 基本用法
 
 ```bash
-# 导出 Data 目录中的配置表为 C# + 二进制
-luban --dataDir ./Data -c cs-bin -d bin -x outputCodeDir=gen/cs -x outputDataDir=gen/bin
+# 列表、结构、记录和完整 Schema
+luban list
+luban info Item
+luban get Item 1001
+luban schema
 
-# 指定客户端目标、自定义命名空间与管理类
-luban --dataDir ./Data -t client --topModule mygame --manager GameTables \
-  -c cs-bin -d bin \
-  -x outputCodeDir=gen/cs -x outputDataDir=gen/bin
+# 仅校验
+luban
 
-# 多语言 + 多格式并发导出（多目标时请按目标名区分输出目录）
-luban --dataDir ./Data -t all \
-  -c cs-bin -c typescript-bin -c javascript-json -c gdscript-json \
-  -d bin -d json \
-  -x cs-bin.outputCodeDir=out/cs \
-  -x typescript-bin.outputCodeDir=out/ts \
-  -x javascript-json.outputCodeDir=out/js \
-  -x gdscript-json.outputCodeDir=out/gd \
-  -x bin.outputDataDir=out/bin \
-  -x json.outputDataDir=out/json
+# 生成 C# 和二进制数据
+luban -c cs-bin
 
-# 仅执行严格校验并输出 JSON 诊断报告（CI / Agent 推荐）
-luban --dataDir ./Data -f --strict --errorFormat json
+# 生成客户端 TypeScript 和二进制数据
+luban -t client -c typescript-bin
+
+# 多语言、多格式并发导出
+luban -c cs-bin typescript-bin javascript-json gdscript-json
+
+# 自定义输入和输出目录
+luban --dataDir Config -c cs-bin -x outputCodeDir=out/cs -x outputDataDir=out/bin
 ```
 
-### 命令行参数一览
+**旧脚本迁移。** 请移除强制加载、严格校验、增量开关、诊断格式、语言和显式 Schema 路径参数。将自定义的结构定义文件按类型改名为 `__tables__`、`__beans__` 或 `__enums__`，保留 `.csv` 或 `.xlsx` 后缀，放在输入根目录或其 `Defines` 子目录。旧参数会触发命令行错误。
+
+默认读取当前工作目录下的 `Data`，没有该目录时读取当前目录。可用 `--dataDir <目录>` 覆盖。已有脚本若依赖扫描整个项目且存在 `Data` 子目录，请显式传入 `--dataDir .`。
+
+- 直接运行 `luban` 会严格校验全部表，向标准输出写入 JSON 摘要，不生成文件。
+- `-c` 自动匹配数据格式。多个目标共用相同格式的数据，混用 Bin 和 JSON 时各导出一份。`schema-json` 只导出结构。单独用 `-d bin` 或 `-d json` 只生成数据。
+- 默认输出到工作目录下的 `Gen/<分组目标>/<代码目标或数据格式>/`。分组目标默认为 `all`。显式指定的 `-d`、`outputCodeDir` 和 `outputDataDir` 优先。
+- 为兼容旧脚本，仅指定代码输出目录且省略 `-d` 和数据目录时只生成代码。要同时生成数据，可补上 `-d bin` 或 `-d json`。
+- 生成运行时代码或数据时始终严格校验，失败时不写入文件。数据导出自动复用未变化的表，可用 `--dryRun` 预览。单独导出 Schema 和查询表结构不加载数据行。
+
+### 常用命令行参数
 
 | 参数 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `--dataDir <dir>` | `.` | 数据源根目录 |
+| `--dataDir <dir>` | 优先 `Data`，其次 `.` | 数据源根目录 |
 | `-t, --target <name>` | `all` | 导出目标：`all` / `client`(`c`) / `server`(`s`) / `editor`(`e`) 或自定义名 |
 | `--topModule <ns>` | `cfg` | 顶级命名空间（传 `""` 为无命名空间） |
 | `--manager <name>` | `Tables` | 根表管理类名 |
 | `-g, --group <g1,g2>` | 按 target 映射 | 覆盖当前目标导出的分组 |
-| `--defineGroup <specs>` | `c,s,e:optional` | 自定义可用分组（`:optional` 表示非默认组） |
-| `--tableSchema <files>` | 自动发现 | 显式指定表定义 `.xlsx`/`.csv` |
-| `--beanSchema <files>` | 自动发现 | 显式指定 Bean 定义 `.xlsx`/`.csv` |
-| `--enumSchema <files>` | 自动发现 | 显式指定枚举定义 `.xlsx`/`.csv` |
 | `-c, --codeTarget <names>` | - | 代码生成目标（可重复传入） |
-| `-d, --dataTarget <names>` | - | 数据导出目标（可重复传入） |
-| `-f, --forceLoadTableDatas` | `false` | 无 `-d` 时强制加载数据并执行校验 |
+| `-d, --dataTarget <names>` | 从代码目标推断 | 数据导出目标（可重复传入） |
 | `-i, --includeTag <tags>` | - | 仅导出包含指定标签的记录 |
 | `-e, --excludeTag <tags>` | - | 排除包含指定标签的记录 |
 | `--variant <k=v>` | - | 字段/表变体设置 |
 | `-o, --outputTable <names>` | - | 仅导出指定表 |
 | `--timeZone <tz>` | 系统默认 | `datetime` 时区（如 `Asia/Shanghai`） |
-| `--strict` | `false` | 数据校验失败时返回非 0 退出码 |
-| `--locale <en\|zh>` | 系统语言 | 错误/警告消息语言 |
-| `--errorFormat <text\|json>` | `text` | 错误输出格式（`json` 面向 CI / AI Agent） |
+| `list` / `info <表>` / `schema` | 按需 | 表清单、含双向引用的表结构、完整 Schema |
+| `get <表> [键]` | 按需 | 严格校验并输出 JSON 记录 |
+| `--dryRun` | 关闭 | 预览变更，默认只清理清单内未手改的过期文件 |
+| `--dataVersion <版本>` | 无 | 生成 luban.version 和管理器校验接口 |
 | `-x, --xargs <k=v>` | - | 扩展选项（如 `outputCodeDir=...`、`pathValidator.rootDir=...`、`tableImporter.filePattern=...`） |
 | `-v, --verbose` | `false` | 输出 Debug 级别日志 |
-| `-h, --help` / `--version` | - | 查看帮助 / 版本信息 |
+| `-h, --help` / `--version` | - | 完整帮助 / 版本信息 |
+
+默认静默运行。成功时标准输出为单行 JSON，失败时标准错误返回 JSON 诊断。加 `-v` 后标准错误还包含日志。旧版独立依赖查询已合并至 `info`。迁移脚本时请按退出码选择输出流，并参考 [结果字段说明](docs/Agent使用说明文档.md#7-读取校验结果)。
 
 ---
 

@@ -23,65 +23,26 @@ using Luban.Pipeline;
 
 namespace Luban.CustomBehaviour;
 
-public class CustomBehaviourManager
+public sealed class CustomBehaviourManager
 {
-    private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
-
     public static CustomBehaviourManager Ins => PipelineScope.Current.CustomBehaviour;
 
-    private class BehaviourInfo
+    private readonly Dictionary<(Type, string), Delegate> _factories = new();
+
+    public void Register<T>(string name, Func<T> factory) where T : class =>
+        _factories.Add((typeof(T), name), factory);
+
+    public T Create<T>(string name) where T : class =>
+        TryCreate<T>(name, out var value) ? value : throw new LubanException("error.behaviour.not_exists", name, typeof(T));
+
+    public bool TryCreate<T>(string name, out T value) where T : class
     {
-        public int Priority { get; set; }
-
-        public Func<object> Creator { get; set; }
-    }
-
-    private readonly Dictionary<(Type, string), BehaviourInfo> _behaviourCreators = new();
-
-    public void Init()
-    {
-        _behaviourCreators.Clear();
-    }
-
-    public T CreateBehaviour<T, C>(string name) where C : Attribute, ICustomBehaviour where T : class
-    {
-        if (_behaviourCreators.TryGetValue((typeof(C), name), out var bi))
+        if (_factories.TryGetValue((typeof(T), name), out var factory))
         {
-            return (T)bi.Creator();
-        }
-
-        throw new LubanException("error.behaviour.not_exists", name, typeof(T));
-    }
-
-    public bool TryCreateBehaviour<T, C>(string name, out T behaviour) where C : Attribute, ICustomBehaviour where T : class
-    {
-        if (_behaviourCreators.TryGetValue((typeof(C), name), out var bi))
-        {
-            behaviour = (T)bi.Creator();
+            value = ((Func<T>)factory)();
             return true;
         }
-
-        behaviour = null;
+        value = null;
         return false;
-    }
-
-    public void RegisterBehaviour(Type type, string name, int priority, Func<object> behaviourCreator)
-    {
-        if (_behaviourCreators.TryGetValue((type, name), out var bi))
-        {
-            if (bi.Priority >= priority)
-            {
-                s_logger.Warn(MessageCatalog.Format("warn.behaviour.ignored", type, name, priority));
-                return;
-            }
-            s_logger.Debug("Behaviour type:{} name:{} priority:{} is overrided by priority:{}", type, name, bi.Priority, priority);
-        }
-        s_logger.Trace("register behaviour type:{} name:{} priority:{}", type, name, priority);
-        _behaviourCreators[(type, name)] = new BehaviourInfo() { Priority = priority, Creator = behaviourCreator };
-    }
-
-    public void RegisterBehaviour<C>(string name, Func<object> behaviourCreator, int priority = 0) where C : Attribute, ICustomBehaviour
-    {
-        RegisterBehaviour(typeof(C), name, priority, behaviourCreator);
     }
 }

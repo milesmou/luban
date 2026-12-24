@@ -27,8 +27,6 @@ using Luban.Utils;
 
 namespace Luban.DataLoader.Builtin.Excel;
 
-[DataLoader("xlsx")]
-[DataLoader("csv")]
 public class ExcelRowColumnDataSource : DataLoaderBase
 {
     private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
@@ -82,12 +80,17 @@ public class ExcelRowColumnDataSource : DataLoaderBase
                         continue;
                     }
                     var data = (DBean)type.Apply(SheetDataCreator.Ins, sheet, row);
-                    datas.Add(new Record(data, sheet.UrlWithParams, DataUtil.ParseTags(tagStr)));
+                    datas.Add(new Record(data, sheet.UrlWithParams, DataUtil.ParseTags(tagStr))
+                    {
+                        File = sheet.UrlWithoutParams,
+                        Sheet = string.IsNullOrEmpty(sheet.SheetName) ? null : sheet.SheetName,
+                    });
                 }
             }
             catch (DataCreateException dce)
             {
-                dce.OriginDataLocation = sheet.UrlWithParams;
+                dce.OriginDataLocation = sheet.UrlWithoutParams;
+                dce.Sheet = string.IsNullOrEmpty(sheet.SheetName) ? null : sheet.SheetName;
                 throw;
             }
             catch (Exception e)

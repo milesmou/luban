@@ -27,7 +27,6 @@ using System.Text;
 
 namespace Luban.CSharp.CodeTarget;
 
-[CodeTarget("cs-dotnet-json")]
 public class CsharpDotnetJsonCodeTarget : CsharpCodeTargetBase
 {
     public override string Name => "cs-dotnet-json";

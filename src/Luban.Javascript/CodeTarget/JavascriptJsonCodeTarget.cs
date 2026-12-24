@@ -24,7 +24,6 @@ using Luban.Types;
 
 namespace Luban.Javascript.CodeTarget;
 
-[CodeTarget("javascript-json")]
 public class JavascriptJsonCodeTarget : JavascriptCodeTargetBase
 {
     public override string Name => "javascript-json";

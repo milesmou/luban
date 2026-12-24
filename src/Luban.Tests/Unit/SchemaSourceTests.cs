@@ -53,7 +53,7 @@ public class SchemaSourceTests
             Directory.CreateDirectory(Path.GetDirectoryName(abs)!);
 
             var config = new LubanConfig { ConfigDir = configDir };
-            using var scope = PipelineScope.Create(new Dictionary<string, string>(), registerModules: false);
+            using var scope = PipelineScope.Create(new Dictionary<string, string>());
             using (scope.Enter())
             {
                 scope.Config = config;

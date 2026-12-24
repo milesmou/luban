@@ -27,10 +27,8 @@ using System.Text.RegularExpressions;
 
 namespace Luban.DataValidator.Builtin.Str;
 
-[Validator("regex")]
 public class RegexValidator : DataValidatorBase
 {
-    private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
 
     private Regex _regex;
 
@@ -67,8 +65,7 @@ public class RegexValidator : DataValidatorBase
     {
         if (!_regex.IsMatch(_stringGetter(data)))
         {
-            s_logger.Error(MessageCatalog.Format("error.validator.regex.mismatch", RecordPath, data, Source, _regex));
-            GenerationContext.Current.LogValidatorFail(this);
+            ReportFailure("error.validator.regex.mismatch", RecordPath, data, Source, _regex);
         }
     }
 }

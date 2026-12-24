@@ -18,7 +18,6 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using Luban.DataLoader;
 using Luban.Diagnostics;
 using Luban.Pipeline;
 using Luban.RawDefs;
@@ -29,72 +28,44 @@ using System.Text;
 
 namespace Luban;
 
-internal static class Program
+internal static partial class Program
 {
     private static string ToolVersion => typeof(Program).Assembly.GetName().Version.ToString(3);
 
     private sealed class CommandOptions
     {
-        public string DataDir { get; set; } = ".";
+        public string DataDir { get; set; } = Directory.Exists("Data") ? "Data" : ".";
         public string Target { get; set; } = "all";
         public string TopModule { get; set; } = "cfg";
         public string Manager { get; set; } = "Tables";
         public List<string> TargetGroups { get; } = new();
         public List<string> DefineGroups { get; } = new();
-        public List<string> TableSchemas { get; } = new();
-        public List<string> BeanSchemas { get; } = new();
-        public List<string> EnumSchemas { get; } = new();
         public List<string> CodeTargets { get; } = new();
         public List<string> DataTargets { get; } = new();
-        public bool ForceLoadTableDatas { get; set; }
         public List<string> IncludeTags { get; } = new();
         public List<string> ExcludeTags { get; } = new();
         public List<string> Variants { get; } = new();
         public List<string> OutputTables { get; } = new();
         public string TimeZone { get; set; }
-        public bool Strict { get; set; }
-        public string Locale { get; set; }
-        public string ErrorFormat { get; set; } = "text";
+        public string Inspect, Table, Id, DataVersion;
+        public bool DryRun;
         public List<string> Xargs { get; } = new();
         public bool Verbose { get; set; }
     }
 
-    private static ILogger s_logger;
-
     private static void Main(string[] args)
     {
-        BuiltinPluginRegistry.RegisterAll();
-        CommandOptions opts = ParseArgs(args);
-        SetupApp(opts);
-        RunGeneration(opts);
-    }
-
-    private static bool UseJsonErrors(CommandOptions opts)
-        => string.Equals(opts.ErrorFormat, "json", StringComparison.OrdinalIgnoreCase);
-
-    private static void EmitErrorReport(DiagnosticReport report, CommandOptions opts)
-    {
-        if (UseJsonErrors(opts))
+        Console.OutputEncoding = new UTF8Encoding(false);
+        CommandOptions opts;
+        try { opts = ParseArgs(args); }
+        catch (ArgumentException ex)
         {
-            Console.Error.WriteLine(report.ToJson());
+            Console.Error.WriteLine(CliError(ex.Message).ToJson());
+            Environment.ExitCode = 1;
             return;
         }
-        foreach (var err in report.Errors)
-        {
-            s_logger.Error("[{}] {}{}", err.Category, err.Code != null ? err.Code + ": " : "", err.Message);
-            if (!string.IsNullOrEmpty(err.File))
-            {
-                s_logger.Error("  file: {}", err.File);
-            }
-            if (!string.IsNullOrEmpty(err.Location))
-            {
-                s_logger.Error("  location: {}", err.Location);
-            }
-            if (!string.IsNullOrEmpty(err.FieldPath))
-            {
-                s_logger.Error("  field: {}", err.FieldPath);
-            }
-        }
+        SetupApp(opts);
+        RunGeneration(opts);
     }
 
     private static LubanConfig BuildConfig(CommandOptions opts)
@@ -107,7 +78,7 @@ internal static class Program
 
         List<RawGroup> groups = BuildGroups(opts);
         List<RawTarget> targets = BuildTargets(opts, groups);
-        List<SchemaFileInfo> imports = BuildSchemaImports(opts, dataDir);
+        List<SchemaFileInfo> imports = BuildSchemaImports(dataDir);
 
         return new LubanConfig
         {
@@ -200,19 +171,9 @@ internal static class Program
         return targets;
     }
 
-    private static List<SchemaFileInfo> BuildSchemaImports(CommandOptions opts, string dataDir)
+    private static List<SchemaFileInfo> BuildSchemaImports(string dataDir)
     {
         var imports = new List<SchemaFileInfo>();
-        bool hasExplicitSchemas = opts.TableSchemas.Count > 0 || opts.BeanSchemas.Count > 0 || opts.EnumSchemas.Count > 0;
-
-        if (hasExplicitSchemas)
-        {
-            AddExplicitSchemaFiles(imports, dataDir, opts.EnumSchemas, "enum");
-            AddExplicitSchemaFiles(imports, dataDir, opts.BeanSchemas, "bean");
-            AddExplicitSchemaFiles(imports, dataDir, opts.TableSchemas, "table");
-            return imports;
-        }
-
         // Auto-discover conventional Excel/CSV schema files under dataDir (and optional Defines/ subdir).
         var searchDirs = new List<string> { dataDir };
         string definesDir = Path.Combine(dataDir, "Defines");
@@ -247,34 +208,19 @@ internal static class Program
         return imports;
     }
 
-    private static void AddExplicitSchemaFiles(List<SchemaFileInfo> imports, string dataDir, List<string> paths, string schemaType)
+    private static void ApplyGenerationDefaults(CommandOptions opts, EnvManager env)
     {
-        foreach (string rawPath in paths)
-        {
-            string resolved = ResolvePath(dataDir, rawPath);
-            if (!File.Exists(resolved) && !Directory.Exists(resolved))
-            {
-                throw new LubanException("error.schema.file_not_exist", resolved);
-            }
-            foreach (string subFile in FileUtil.GetFileOrDirectory(dataDir, resolved))
-            {
-                imports.Add(new SchemaFileInfo { FileName = subFile, Type = schemaType });
-            }
-        }
-    }
+        if (opts.Inspect != null) return;
 
-    private static string ResolvePath(string baseDir, string path)
-    {
-        if (Path.IsPathRooted(path))
+        // Previously a code target with an explicit code directory and no -d meant code only.
+        if (opts.DataTargets.Count == 0)
         {
-            return Path.GetFullPath(path);
+            var targets = opts.CodeTargets.Where(name => name != "schema-json").ToArray();
+            var formats = targets.Select(name => name.EndsWith("-bin", StringComparison.Ordinal) ? "bin" : "json").Distinct().ToArray();
+            bool codeOnly = targets.All(name => env.TryGetOption(name, BuiltinOptionNames.OutputCodeDir, true, out _)) &&
+                            !formats.Any(name => env.TryGetOption(name, BuiltinOptionNames.OutputDataDir, true, out _));
+            if (!codeOnly) opts.DataTargets.AddRange(formats);
         }
-        string underBase = Path.GetFullPath(Path.Combine(baseDir, path));
-        if (File.Exists(underBase) || Directory.Exists(underBase))
-        {
-            return underBase;
-        }
-        return Path.GetFullPath(path);
     }
 
     private static void RunGeneration(CommandOptions opts)
@@ -283,46 +229,28 @@ internal static class Program
         {
             LubanConfig config = BuildConfig(opts);
 
-            using var scope = PipelineScope.Create(ParseXargs(config.Xargs, opts.Xargs));
+            using var scope = PipelineScope.Create(ParseXargs(config.Xargs, opts.Xargs), BuiltinPluginRegistry.RegisterScope);
             using (scope.Enter())
             {
                 scope.Config = config;
+                ApplyGenerationDefaults(opts, scope.Env);
 
-                var pipeline = scope.Pipelines.CreatePipeline("default");
-                scope.Pipeline = pipeline;
-                pipeline.Run(CreatePipelineArgs(opts, config));
-                if (opts.Strict && scope.GenerationContext.AnyValidatorFail)
+                var report = DefaultPipeline.Run(CreatePipelineArgs(opts, config));
+                if (!report.Ok)
                 {
-                    var report = DiagnosticReport.ValidationFailed();
-                    if (UseJsonErrors(opts))
-                    {
-                        EmitErrorReport(report, opts);
-                    }
-                    else
-                    {
-                        s_logger.Error(MessageCatalog.Format("error.cli.validation_fail"));
-                    }
-                    Environment.Exit(1);
+                    Console.Error.WriteLine(report.ToJson());
+                    Environment.ExitCode = report.ExitCode;
+                    return;
                 }
-                if (UseJsonErrors(opts))
-                {
-                    Console.Error.WriteLine(DiagnosticReport.Success().ToJson());
-                }
-                s_logger.Info("bye~");
+                if (opts.Inspect != null) Inspect(opts, scope.GenerationContext);
+                else Console.WriteLine(report.ToJson());
             }
         }
         catch (Exception e)
         {
-            if (UseJsonErrors(opts))
-            {
-                EmitErrorReport(DiagnosticReport.FromException(e), opts);
-            }
-            else
-            {
-                PrettyPrintException(e);
-                s_logger.Error(MessageCatalog.Format("error.cli.run_failed"));
-            }
-            Environment.Exit(1);
+            var report = e is ArgumentException ? CliError(e.Message) : DiagnosticReport.FromException(e);
+            Console.Error.WriteLine(report.ToJson());
+            Environment.ExitCode = 1;
         }
         finally
         {
@@ -330,71 +258,21 @@ internal static class Program
         }
     }
 
-    private static void PrettyPrintException(Exception e)
-    {
-        if (TryExtractDataCreateException(e, out var dce))
-        {
-            s_logger.Error("=======================================================================");
-            s_logger.Error(MessageCatalog.Format("error.data.parse_failed"));
-            s_logger.Error(MessageCatalog.Format("error.data.parse_file", dce.OriginDataLocation));
-            s_logger.Error(MessageCatalog.Format("error.data.parse_location", dce.DataLocationInFile));
-            s_logger.Error(MessageCatalog.Format("error.data.parse_err", dce.OriginErrorMsg));
-            s_logger.Error(MessageCatalog.Format("error.data.parse_field", dce.VariableFullPathStr));
-            s_logger.Error("=======================================================================");
-            return;
-        }
-        do
-        {
-            s_logger.Error("===> {}", e.Message);
-            if (e is LubanException { SchemaOrigin: not null } le)
-            {
-                if (!string.IsNullOrEmpty(le.SchemaOrigin.File))
-                {
-                    s_logger.Error("  file: {}", le.SchemaOrigin.File);
-                }
-                if (!string.IsNullOrEmpty(le.SchemaOrigin.Sheet))
-                {
-                    s_logger.Error("  sheet: {}", le.SchemaOrigin.Sheet);
-                }
-            }
-            e = e.InnerException;
-        } while (e != null);
-    }
-
-    private static bool TryExtractDataCreateException(Exception e, out DataCreateException extract)
-    {
-        if (e is DataCreateException dce)
-        {
-            extract = dce;
-            return true;
-        }
-
-        if (e is AggregateException ae)
-        {
-            foreach (var innerException in ae.InnerExceptions)
-            {
-                if (TryExtractDataCreateException(innerException, out extract))
-                {
-                    return true;
-                }
-            }
-        }
-
-        if (e.InnerException != null)
-        {
-            if (TryExtractDataCreateException(e.InnerException, out extract))
-            {
-                return true;
-            }
-        }
-        extract = null;
-        return false;
-    }
-
     private static CommandOptions ParseArgs(string[] args)
     {
         var opts = new CommandOptions();
-        for (int i = 0; i < args.Length; i++)
+        int start = 0;
+        if (args.Length > 0 && args[0] is "list" or "info" or "get" or "schema")
+        {
+            opts.Inspect = args[start++];
+            if (opts.Inspect is "get" or "info")
+            {
+                if (start == args.Length || IsOptionToken(args[start])) FailUsage($"{opts.Inspect} requires a table name.");
+                opts.Table = args[start++];
+                if (opts.Inspect == "get" && start < args.Length && !IsOptionToken(args[start])) opts.Id = args[start++];
+            }
+        }
+        for (int i = start; i < args.Length; i++)
         {
             string arg = args[i];
             if (arg is "-h" or "--help")
@@ -426,7 +304,7 @@ internal static class Program
                 {
                     return inlineValue;
                 }
-                if (i + 1 >= args.Length)
+                if (i + 1 >= args.Length || IsOptionToken(args[i + 1]))
                 {
                     FailUsage($"Option '{key}' requires a value.");
                 }
@@ -474,15 +352,6 @@ internal static class Program
                 case "--defineGroup":
                     ReadMultiValues(opts.DefineGroups);
                     break;
-                case "--tableSchema":
-                    ReadMultiValues(opts.TableSchemas);
-                    break;
-                case "--beanSchema":
-                    ReadMultiValues(opts.BeanSchemas);
-                    break;
-                case "--enumSchema":
-                    ReadMultiValues(opts.EnumSchemas);
-                    break;
                 case "-c":
                 case "--codeTarget":
                     ReadMultiValues(opts.CodeTargets);
@@ -490,10 +359,6 @@ internal static class Program
                 case "-d":
                 case "--dataTarget":
                     ReadMultiValues(opts.DataTargets);
-                    break;
-                case "-f":
-                case "--forceLoadTableDatas":
-                    opts.ForceLoadTableDatas = true;
                     break;
                 case "-i":
                 case "--includeTag":
@@ -513,14 +378,24 @@ internal static class Program
                 case "--timeZone":
                     opts.TimeZone = ReadSingleValue();
                     break;
-                case "--strict":
-                    opts.Strict = true;
+                case "--listTables":
+                case "--describe":
+                case "--query":
+                    if (opts.Inspect != null) FailUsage("Choose one inspection command.");
+                    opts.Inspect = key switch { "--listTables" => "list", "--describe" => "info", _ => "get" };
+                    if (key != "--listTables") opts.Table = ReadSingleValue();
                     break;
-                case "--locale":
-                    opts.Locale = ReadSingleValue();
+                case "--id":
+                    if (opts.Id != null) FailUsage("Only one record id is allowed.");
+                    opts.Id = ReadSingleValue();
                     break;
-                case "--errorFormat":
-                    opts.ErrorFormat = ReadSingleValue();
+                case "--dryRun":
+                    opts.DryRun = true;
+                    break;
+                case "--dataVersion":
+                    opts.DataVersion = ReadSingleValue();
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(opts.DataVersion, @"\A[A-Za-z0-9_.-]{1,128}\z"))
+                        FailUsage("Invalid --dataVersion");
                     break;
                 case "-x":
                 case "--xargs":
@@ -536,6 +411,12 @@ internal static class Program
             }
         }
 
+        if (opts.Id != null && opts.Inspect != "get") FailUsage("--id requires get");
+        if (opts.Inspect != null)
+        {
+            if (opts.CodeTargets.Count + opts.DataTargets.Count > 0 || opts.DryRun)
+                FailUsage("Inspection cannot be combined with generation.");
+        }
         return opts;
     }
 
@@ -554,47 +435,58 @@ internal static class Program
 
     private static void FailUsage(string message)
     {
-        Console.Error.WriteLine($"Error: {message}");
-        PrintHelp();
-        Environment.Exit(1);
+        throw new ArgumentException(message);
     }
 
     private static void PrintHelp()
     {
         Console.Error.WriteLine($$"""
             Luban {{ToolVersion}} (NativeAOT Lite: C#, TypeScript, JavaScript, GDScript | xlsx, UTF-8 csv | bin, json)
-            Usage: Luban [options]
+            Usage: Luban [list | info <table> | get <table> [id] | schema] [options]
 
-            Config & Schema:
-              --dataDir <dir>             input data directory (default: .)
+            Quick start:
+              luban                       validate all tables, no files written
+              luban -c typescript-bin     generate TypeScript and Bin in Gen/all/
+              luban -c cs-bin gdscript-json   generate both Bin and JSON
+
+            Input and inspection:
+              --dataDir <dir>             input directory (default: ./Data if present, else .)
               -t, --target <name>         target name: all|client|server|editor|<custom> (default: all)
+              list                        list tables, input files and keys
+              info <table>                fields, constraints and dependencies
+              get <table> [id]            exported rows after strict validation
+              schema                      full schema on stdout, no files written
+              Short names are accepted when unique, e.g. luban get Item 1001.
+              JSON results go to stdout, failures to stderr. Use -v for logs on stderr.
+
+            Generation (strict validation and automatic incremental export):
+              Outputs go to Gen/<target>/<code or data name>/ unless overridden.
+              Without -d, infer formats from -c. Setting only outputCodeDir keeps code-only mode.
+              --dryRun                    preview file changes without writing
+              --dataVersion <version>     generate luban.version and version checks
+              -c, --codeTarget <names>    cs-bin, cs-simple-json, cs-dotnet-json,
+                                          typescript-bin, typescript-json,
+                                          javascript-bin, javascript-json, gdscript-json, schema-json
+              -d, --dataTarget <names>    bin (.bin) or json (compact .json)
+              -x, --xargs <k=v>           extra args like -x outputCodeDir=... -x outputDataDir=...
+                                          -x bin.fileExt=bytes changes the binary suffix to .bytes
+                                          -x json.compact=false enables indented JSON
+              -v, --verbose               verbose logging
+              -h, --help                  show all options
+              --version                   print version
+
+            Advanced options:
+              --listTables, --describe <table>, --query <table> [--id key]   aliases for list, info, get
+              Schema files: __tables__, __beans__, __enums__ (.csv or .xlsx) in the input directory or Defines/
               --topModule <ns>            top module / namespace (default: cfg; pass "" for none)
               --manager <name>            root tables manager class name (default: Tables)
               -g, --group <groups>        override groups for current target, e.g. -g c,s
               --defineGroup <specs>       define available groups (default: c,s,e:optional)
-              --tableSchema <files>       table schema xlsx/csv (auto-discovers __tables__.xlsx/.csv)
-              --beanSchema <files>        bean schema xlsx/csv (auto-discovers __beans__.xlsx/.csv)
-              --enumSchema <files>        enum schema xlsx/csv (auto-discovers __enums__.xlsx/.csv)
-
-            Generation Options:
-              -c, --codeTarget <names>    cs-bin, cs-simple-json, cs-dotnet-json, cs-newtonsoft-json,
-                                          cs-editor-json, typescript-bin, typescript-json,
-                                          javascript-bin, javascript-json, gdscript-json, schema-json
-              -d, --dataTarget <names>    bin (.bin) or json (compact .json)
-              -f, --forceLoadTableDatas   force load table datas when no dataTarget
               -i, --includeTag <tags>     include tag
               -e, --excludeTag <tags>     exclude tag
               --variant <k=v>             field/table variants
               -o, --outputTable <names>   output table
               --timeZone <tz>             time zone
-              --strict                    treat validation failure as error
-              --locale <en|zh>            locale for error/warning messages
-              --errorFormat <text|json>   error output format (default: text)
-              -x, --xargs <k=v>           extra args like -x outputCodeDir=... -x outputDataDir=...
-                                          -x bin.fileExt=bytes changes the binary suffix to .bytes
-                                          -x json.compact=false enables indented JSON
-              -v, --verbose               verbose logging
-              -h, --help                  show help
             """);
     }
 
@@ -660,8 +552,11 @@ internal static class Program
         return new PipelineArguments()
         {
             Target = opts.Target,
-            ForceLoadTableDatas = opts.ForceLoadTableDatas,
-            SchemaCollector = "default",
+            Inspection = opts.Inspect != null,
+            SchemaOnly = opts.Inspect is "list" or "info" or "schema" ||
+                         (opts.DataTargets.Count == 0 && opts.CodeTargets.Count > 0 && opts.CodeTargets.All(name => name == "schema-json")),
+            DryRun = opts.DryRun,
+            DataVersion = opts.DataVersion,
             Config = config,
             OutputTables = opts.OutputTables,
             CodeTargets = opts.CodeTargets,
@@ -676,33 +571,15 @@ internal static class Program
     private static void SetupApp(CommandOptions opts)
     {
         ConsoleUtil.EnableQuickEditMode(false);
-        Console.OutputEncoding = Encoding.UTF8;
+        Console.OutputEncoding = new UTF8Encoding(false);
         Encoding.RegisterProvider(Utf8FallbackEncodingProvider.Instance);
 
         int processorCount = Environment.ProcessorCount;
         ThreadPool.SetMinThreads(Math.Max(4, processorCount), 0);
         ThreadPool.SetMaxThreads(Math.Max(16, processorCount * 2), 2);
 
-        ConfigureLogging(opts.Verbose);
-        s_logger = LogManager.GetCurrentClassLogger();
-        MessageCatalog.Init(opts.Locale);
-        PrintCopyRight();
-    }
-
-    private static void ConfigureLogging(bool verbose)
-    {
-        LogManager.MinLevel = verbose ? LogLevel.Debug : LogLevel.Info;
-    }
-
-    private static void PrintCopyRight()
-    {
-        s_logger.Info(" ==========================================================================================");
-        s_logger.Info("");
-        s_logger.Info("  Luban is developed by Code Philosophy Technology Co., LTD. https://code-philosophy.com");
-        s_logger.Info("  Github: https://github.com/focus-creative-games/luban");
-        s_logger.Info("  Document: https://www.datable.cn");
-        s_logger.Info("");
-        s_logger.Info(" ==========================================================================================");
+        LogManager.MinLevel = opts.Verbose ? LogLevel.Debug : (LogLevel)int.MaxValue;
+        MessageCatalog.Init(null);
     }
 
     /// <summary>

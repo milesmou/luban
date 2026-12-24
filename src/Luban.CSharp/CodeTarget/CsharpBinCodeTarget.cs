@@ -26,7 +26,6 @@ using System.Text;
 
 namespace Luban.CSharp.CodeTarget;
 
-[CodeTarget("cs-bin")]
 public class CsharpBinCodeTarget : CsharpCodeTargetBase
 {
     public override string Name => "cs-bin";

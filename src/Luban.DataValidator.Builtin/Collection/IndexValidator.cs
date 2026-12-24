@@ -27,10 +27,8 @@ using Luban.Validator;
 
 namespace Luban.DataValidator.Builtin.Collection;
 
-[Validator("index")]
 public class IndexValidator : DataValidatorBase
 {
-    private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
 
     private int _fieldIndex;
 
@@ -85,8 +83,7 @@ public class IndexValidator : DataValidatorBase
             DType fieldData = ((DBean)ele).Fields[_fieldIndex];
             if (fieldData != null && !values.Add(fieldData))
             {
-                s_logger.Error(MessageCatalog.Format("error.validator.index.duplicate", DataValidatorContext.CurrentRecordPath, data, Source, Args, fieldData));
-                GenerationContext.Current.LogValidatorFail(this);
+                ReportFailure("error.validator.index.duplicate", DataValidatorContext.CurrentRecordPath, data, Source, Args, fieldData);
             }
         }
     }

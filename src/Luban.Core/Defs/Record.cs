@@ -29,6 +29,8 @@ public class Record
     public DBean Data { get; set; }
 
     public string Source { get; }
+    public string File { get; init; }
+    public string Sheet { get; init; }
 
     public List<string> Tags { get; }
 

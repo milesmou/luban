@@ -26,39 +26,18 @@ namespace Luban.Schema;
 
 public class SchemaManager
 {
-    private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
-
     public static SchemaManager Ins => PipelineScope.Current.Schema;
 
-    private class LoaderInfo
+    private readonly Dictionary<(string, string), Func<ISchemaLoader>> _schemaLoaders = new();
+
+    public void RegisterSchemaLoaderCreator(string type, IEnumerable<string> extensions, Func<ISchemaLoader> creator)
     {
-        public string Type { get; init; }
-
-        public string ExtName { get; init; }
-
-        public int Priority { get; init; }
-
-        public Func<ISchemaLoader> Creator { get; init; }
-    }
-
-    private readonly Dictionary<(string, string), LoaderInfo> _schemaLoaders = new();
-
-    public void Init()
-    {
-        _schemaLoaders.Clear();
-    }
-
-    public void RegisterSchemaLoaderCreator(string type, IEnumerable<string> extNames, Func<ISchemaLoader> creator, int priority = 0)
-    {
-        foreach (var extName in extNames)
-        {
-            RegisterSchemaLoaderCreator(type, extName, priority, creator);
-        }
+        foreach (var ext in extensions) _schemaLoaders.Add((ext, type), creator);
     }
 
     public ISchemaCollector CreateSchemaCollector(string name)
     {
-        return CustomBehaviourManager.Ins.CreateBehaviour<ISchemaCollector, SchemaCollectorAttribute>(name);
+        return CustomBehaviourManager.Ins.Create<ISchemaCollector>(name);
     }
 
     public ISchemaLoader CreateSchemaLoader(string extName, string type, ISchemaCollector collector)
@@ -68,33 +47,19 @@ public class SchemaManager
             throw new LubanException("error.schema.loader_not_found", type, extName);
         }
 
-        ISchemaLoader schemaLoader = loader.Creator();
+        ISchemaLoader schemaLoader = loader();
         schemaLoader.Type = type;
         schemaLoader.Collector = collector;
         return schemaLoader;
     }
 
-    public void RegisterSchemaLoaderCreator(string type, string extName, int priority, Func<ISchemaLoader> creator)
-    {
-        if (_schemaLoaders.TryGetValue((extName, type), out var loader))
-        {
-            if (loader.Priority >= priority)
-            {
-                s_logger.Warn(MessageCatalog.Format("warn.schema.loader_exists", type, priority, extName));
-                return;
-            }
-        }
-        s_logger.Trace("add schema loader creator. type:{} priority:{} extName:{}", type, priority, extName);
-        _schemaLoaders[(extName, type)] = new LoaderInfo() { Type = type, ExtName = extName, Priority = priority, Creator = creator };
-    }
-
     public IBeanSchemaLoader CreateBeanSchemaLoader(string type)
     {
-        return CustomBehaviourManager.Ins.CreateBehaviour<IBeanSchemaLoader, BeanSchemaLoaderAttribute>(type);
+        return CustomBehaviourManager.Ins.Create<IBeanSchemaLoader>(type);
     }
 
     public ITableImporter CreateTableImporter(string type)
     {
-        return CustomBehaviourManager.Ins.CreateBehaviour<ITableImporter, TableImporterAttribute>(type);
+        return CustomBehaviourManager.Ins.Create<ITableImporter>(type);
     }
 }

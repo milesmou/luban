@@ -180,7 +180,6 @@
   "error.schema.group_reserved": "group is a reserved attribute and can only be used on table or var definitions. if used in excel please use &group=xxx",
   "error.schema.seq_typo": "field splitting should use 'sep', not 'seq', please check for typos",
   "error.schema.invalid_orientation": "orientation can only be row|r|column|c",
-  "warn.schema.loader_exists": "schema loader creator already exist. type:{0} priority:{1} extName:{2}",
   "warn.schema.duplicate_const_alias": "Duplicate const alias for '{0}': '{1}' and '{2}'",
 
   "error.codegen.preserved_keyword": "the name of type `{0}` is a preserved keyword",
@@ -200,7 +199,6 @@
   "error.codegen.collection_ref_fail": "failed to parse ref of '{0}'",
   "error.codegen.type_mapper_option": "option '{0}' not found in type mapper of type {1} target:{2} codeTarget:{3}",
   "error.behaviour.not_exists": "behaviour:{0} type:{1} not exists",
-  "warn.behaviour.ignored": "Behaviour type:{0} name:{1} priority:{2} is ignored",
 
   "error.validator.ref.empty": "field:{0} ref cannot be empty",
   "error.validator.ref.refgroup_index": "refgroup:'{0}' index:'{1}' must be empty",

@@ -24,7 +24,6 @@ using Luban.Types;
 
 namespace Luban.Javascript.CodeTarget;
 
-[CodeTarget("javascript-bin")]
 public class TypescriptBinCodeTarget : JavascriptCodeTargetBase
 {
     public override string Name => "javascript-bin";
