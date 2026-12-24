@@ -148,24 +148,22 @@ luban --dataDir Config -c cs-bin -x outputCodeDir=out/cs -x outputDataDir=out/bi
 
 ## 从源码构建
 
-使用 Go 1.24 或更新版本。在 Windows 仓库根目录执行以下命令可构建和打包。
+使用 Go 1.24 或更新版本和 Python 3.12。打包脚本只依赖 Python 标准库，以下示例从 Windows 仓库根目录运行。
 
 ```powershell
-$env:CGO_ENABLED = "0"
-go -C go build -trimpath -ldflags="-s -w" -o bin/luban.exe .
+python -X utf8 scripts/package.py
 ./go/bin/luban.exe --help
-./scripts/package-win.ps1
 ```
 
-构建产物为 `go/bin/luban.exe` 和 `go/bin/luban-win-x64.zip`。首次从旧版迁移时建议先运行 `--dryRun`，检查输出路径与增量清单。工具源码和模板位于 [go/](go/README.md)。构建工具无需 .NET。生成的 C# 代码由下游项目编译，相关运行时文件和验证方式见[测试说明](tests/README.md)。
+两个平台的程序和合并压缩包 `luban.zip` 均写入 `go/bin/`。首次从旧版迁移时建议先运行 `--dryRun`，检查输出路径与增量清单。工具源码和模板位于 [go/](go/README.md)。构建工具无需 .NET。生成的 C# 代码由下游项目编译，相关运行时文件和验证方式见[测试说明](tests/README.md)。
 
 ## GitHub Actions 发布
 
-当前仅发布 Windows x64。**Release Go** 工作流在 Linux 上交叉编译，随后在 Windows 上运行兼容性检查并生成 `luban-win-x64.zip`，内含 `luban.exe`、`Agent使用说明文档.md` 和 `数据表配置说明文档.md`。发布前会解压核对文件、验证程序架构并运行 `luban.exe --help`。
+**Release Go** 在 Linux 上交叉编译两个平台的程序，并生成一个 `luban.zip`。压缩包根目录包含 Windows x64 程序 `luban.exe`、macOS arm64 程序 `luban`、`Agent使用说明文档.md` 和 `数据表配置说明文档.md`。Windows 和 macOS 分别解压同一份 ZIP 并运行程序，检查全部通过后再发布。
 
 - 推送以 `v` 开头的标签（如 `v1.0.1`）会自动发布到 GitHub Releases。
 - 手动运行时，留空 `release_tag` 仅生成 Actions 构建产物。填写已有的 `v` 开头标签可重新构建并发布该标签。
-- 如果 Release 已存在，只替换 `luban-win-x64.zip`，保留发布说明和其他附件。
+- 如果 Release 已存在，只替换 `luban.zip`，保留发布说明和其他附件。
 
 ## 致谢与许可
 

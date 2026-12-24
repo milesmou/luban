@@ -4,7 +4,7 @@
 
 Luban 从 UTF-8 CSV 和 Excel 工作簿（`.xlsx`）读取表结构与数据，可查询 Schema、校验数据、生成代码和数据文件。新建表默认采用 UTF-8 CSV（无 BOM）和二进制导出。
 
-发布包中的 `luban.exe` 是独立的 Go 程序，运行时无需安装 Go 或 .NET。迁移旧脚本时，请移除时区选项，并将 C# JSON 目标改为 `cs-dotnet-json`。首次切换建议加 `--dryRun` 检查计划，生成代码文本和增量缓存键可能变化。自动化按退出码、错误码和定位字段处理诊断，避免依赖消息语言或 JSON 属性顺序。
+解压 `luban.zip` 后，Windows x64 在 PowerShell 中运行 `.\luban.exe`，macOS arm64 在终端运行 `./luban`。两个程序均可独立运行，无需安装 Go 或 .NET。迁移旧脚本时，请移除时区选项，并将 C# JSON 目标改为 `cs-dotnet-json`。首次切换建议加 `--dryRun` 检查计划，生成代码文本和增量缓存键可能变化。自动化按退出码、错误码和定位字段处理诊断，避免依赖消息语言或 JSON 属性顺序。
 
 ## 1. 从配置表生成代码和数据
 

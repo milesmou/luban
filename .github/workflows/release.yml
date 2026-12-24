@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   compile:
-    name: Cross-compile Windows x64
+    name: Package Windows x64 and macOS arm64
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: '0'
@@ -28,22 +28,23 @@ jobs:
         with:
           go-version: 'stable'
           cache-dependency-path: go/go.sum
-      - name: Verify Go module and build
+      - name: Verify Go module and run tests
         working-directory: go
         run: |
           go mod verify
           go vet ./...
           go test ./...
-          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin/luban.exe .
+      - name: Cross-compile and verify shared archive
+        run: python3 -X utf8 scripts/package.py
       - uses: actions/upload-artifact@v6
         with:
-          name: windows-executable
-          path: go/bin/luban.exe
+          name: luban
+          path: go/bin/luban.zip
           if-no-files-found: error
-          retention-days: 1
+          compression-level: 0
 
-  build:
-    name: Test and package Windows x64
+  windows:
+    name: Test Windows x64
     needs: compile
     runs-on: windows-latest
     steps:
@@ -53,45 +54,54 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
-          name: windows-executable
-          path: go/bin
+          name: luban
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Compare the Windows executable with the C# baseline
+      - name: Test the packaged Windows executable
         run: |
+          Expand-Archive -LiteralPath luban.zip -DestinationPath dist
+          ./dist/luban.exe --help
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./dist/luban.exe --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m pip install openpyxl==3.1.5
-          python -B -X utf8 go/regression.py go/bin/luban.exe
-      - name: Package and verify Windows x64
-        shell: pwsh
-        run: ./scripts/package-win.ps1 -Destination ./luban-win-x64.zip
+          python -B -X utf8 go/regression.py dist/luban.exe
 
-      - uses: actions/upload-artifact@v6
+  macos:
+    name: Test macOS arm64
+    needs: compile
+    runs-on: macos-latest
+    steps:
+      - uses: actions/download-artifact@v7
         with:
-          name: luban-win-x64
-          path: luban-win-x64.zip
-          if-no-files-found: error
-          compression-level: 0
+          name: luban
+      - name: Test the packaged macOS executable
+        run: |
+          ditto -x -k luban.zip dist
+          test -x dist/luban
+          ./dist/luban --help
+          ./dist/luban --version
 
   release:
-    needs: build
+    needs: [windows, macos]
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || startsWith(inputs.release_tag, 'v')
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v7
         with:
-          name: luban-win-x64
-      - name: Publish Windows x64 package
+          name: luban
+      - name: Publish shared Windows and macOS package
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null; then
-            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber luban-win-x64.zip
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber luban.zip
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --verify-tag --generate-notes --title "Luban $TAG" luban-win-x64.zip
+              --verify-tag --generate-notes --title "Luban $TAG" luban.zip
           fi

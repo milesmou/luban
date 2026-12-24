@@ -7,12 +7,11 @@ $env:CGO_ENABLED = "0"
 go -C go mod verify
 go -C go vet ./...
 go -C go test ./...
-go -C go build -trimpath -ldflags="-s -w" -o bin/luban.exe .
+python -X utf8 scripts/package.py
 python -B -X utf8 go/regression.py go/bin/luban.exe
-./scripts/package-win.ps1
 ```
 
-`go/regression.py` 从文档提取 CSV，临时创建多工作表 Excel、字段边界和错误输入。它将命令输出、诊断字段、结构和数据哈希与 [固定基准](../go/baseline.json) 比较。Windows 发布任务执行这套测试。固定 UTC+8 和旧时区选项的拒绝行为由 Go 单元测试单独验证。打包脚本校验三个文件的哈希、PE 架构、帮助和版本，产物为 `go/bin/luban-win-x64.zip`。
+`go/regression.py` 从文档提取 CSV，临时创建多工作表 Excel、字段边界和错误输入。它将命令输出、诊断字段、结构和数据哈希与 [固定基准](../go/baseline.json) 比较。Windows 发布任务执行这套测试。固定 UTC+8 和旧时区选项的拒绝行为由 Go 单元测试单独验证。打包脚本生成 `go/bin/luban.zip`，逐字节核对两个程序和两份文档，并检查 PE x64、Mach-O arm64 和执行权限。工作流分别在 Windows 和 macOS 上解压，运行帮助及版本命令。Windows 回归测试使用解压后的程序。
 
 ## 下游调用测试
 

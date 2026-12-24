@@ -22,6 +22,10 @@ CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o bi
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin/luban-linux-amd64 .
 ```
 
+## 发布打包
+
+从本目录运行 `python -X utf8 ../scripts/package.py` 交叉编译 Windows x64 和 macOS arm64，两个程序和两份中文文档会打入同一个 `bin/luban.zip`。Linux 下可使用 `python3`。
+
 ## 回归测试
 
 以下命令在本目录运行。固定回归需要 Python 3.12 和 openpyxl 3.1.5，基准文件已随仓库提供。

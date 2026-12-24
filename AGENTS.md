@@ -4,7 +4,7 @@
 
 ## 构建与测试
 
-- 正式程序位于 [go/](go/README.md)。Windows 下从仓库根目录运行 `go -C go build -trimpath -o bin/luban.exe .`。本地使用 `go/bin/luban.exe`，发布包使用 `luban.exe`。
+- 正式程序位于 [go/](go/README.md)。Windows 下从仓库根目录运行 `go -C go build -trimpath -o bin/luban.exe .`。本地使用 `go/bin/luban.exe`，发布包 `luban.zip` 中 Windows x64 使用 `luban.exe`，macOS arm64 使用 `luban`。在根目录运行 `python -X utf8 scripts/package.py` 生成合并包。
 - 修改生成器后运行 `go -C go test ./...` 和[兼容性测试](tests/README.md)。工具只用 Go 实现。`tests/runtime/csharp/` 仅供下游 C# 联测使用。禁止用待测程序重写 `go/baseline.json`。
 
 ## 配表流程
