@@ -2,7 +2,7 @@
 
 完整配表示例见 [数据表配置说明](./数据表配置说明文档.md)，包括跨表引用、嵌套 Bean、列表、多态和配置变体。
 
-Luban 从 UTF-8 CSV 和 Excel 工作簿（`.xlsx`）读取表结构与数据，可导出 Schema、校验数据、生成代码和数据文件。新建表默认采用 UTF-8 CSV（无 BOM）和二进制导出。
+Luban 从 UTF-8 CSV 和 Excel 工作簿（`.xlsx`）读取表结构与数据，可查询 Schema、校验数据、生成代码和数据文件。新建表默认采用 UTF-8 CSV（无 BOM）和二进制导出。
 
 发布包中的 `luban.exe` 是独立的 Go 程序，运行时无需安装 Go 或 .NET。迁移旧脚本时，请移除时区选项，并将 C# JSON 目标改为 `cs-dotnet-json`。首次切换建议加 `--dryRun` 检查计划，生成代码文本和增量缓存键可能变化。自动化按退出码、错误码和定位字段处理诊断，避免依赖消息语言或 JSON 属性顺序。
 
@@ -15,10 +15,10 @@ Luban 从 UTF-8 CSV 和 Excel 工作簿（`.xlsx`）读取表结构与数据，�
 默认读取当前工作目录下的 `Data`，没有该目录时读取当前目录。可用 `--dataDir <目录>` 覆盖。已有脚本若依赖扫描整个项目且存在 `Data` 子目录，请显式传入 `--dataDir .`。
 
 - 直接运行 `luban` 会严格校验全部表，向标准输出写入 JSON 摘要，不生成文件。
-- `-c` 自动匹配数据格式。多个目标共用相同格式的数据，混用 Bin 和 JSON 时各导出一份。`schema-json` 只导出结构。单独用 `-d bin` 或 `-d json` 只生成数据。
+- `-c` 自动匹配数据格式。多个目标共用相同格式的数据，混用 Bin 和 JSON 时各导出一份。单独用 `-d bin` 或 `-d json` 只生成数据。
 - 默认输出到工作目录下的 `Gen/<分组目标>/<代码目标或数据格式>/`。分组目标默认为 `all`。显式指定的 `-d`、`outputCodeDir` 和 `outputDataDir` 优先。
 - 为兼容旧脚本，仅指定代码输出目录且省略 `-d` 和数据目录时只生成代码。要同时生成数据，可补上 `-d bin` 或 `-d json`。
-- 生成运行时代码或数据时始终严格校验，失败时不写入文件。数据导出自动复用未变化的表，可用 `--dryRun` 预览。单独导出 Schema 和查询表结构不加载数据行。
+- 生成运行时代码或数据时始终严格校验，失败时不写入文件。数据导出自动复用未变化的表，可用 `--dryRun` 预览。`luban schema` 和 `luban info` 只读取结构，不校验数据行。
 
 **先查后改。** 新项目可将第 4.1 节的示例保存为 `Data/#Item.csv`。已有项目用 `luban info Item` 查看字段和引用。需要枚举、复用 Bean 或完整结构时再用 `luban schema`。
 
@@ -45,7 +45,7 @@ luban schema
 - `list` 返回表名、主键和输入文件。单文件用 `file`，多文件用 `files`。
 - `info` 返回字段类型与校验规则、主键、模式和双向引用。字段注释、分组、别名等附加信息按需出现在 `details`。`dependencies` 是本表直接引用的表，`dependents` 是直接引用本表的表。原独立依赖查询已合并到这里。
 - `get` 先严格校验，再返回记录数组。省略主键返回整表，单主键未命中返回 `[]`。联合索引或多索引表请先取整表。
-- `schema` 将完整结构直接写到标准输出。需要文件时用 `luban -c schema-json`，默认生成 `Gen/all/schema-json/schema.json`。结构查询和结构导出不校验数据行。
+- `luban schema` 将表、Bean 和枚举的完整结构以 JSON 写到标准输出，不创建生成目录。需要文件时可用 `luban schema > schema.json`。自动化脚本应检查退出码，成功后再用标准输出更新已有文件。
 
 子命令紧跟程序名，选项追加在后面，例如 `luban info Skill --dataDir Config`。短名 `Item` 和表名 `TbItem` 均可使用。重名时用 `battle.Item` 或 `battle.TbItem` 消歧。生成代码前仍需保证表短名唯一。一次只运行一个查询，不能同时生成或预览。
 
@@ -73,7 +73,6 @@ luban -c typescript-bin --dataVersion 1.0.0
 | --- | --- | --- |
 | 二进制加载 | `cs-bin`、`typescript-bin`、`javascript-bin` | `bin` |
 | JSON 加载 | `cs-dotnet-json`、`typescript-json`、`javascript-json`、`gdscript-json` | `json` |
-| 查看表结构 | `schema-json` | 省略 |
 
 **数据文件的后缀和排版**
 

@@ -254,8 +254,6 @@ func (p *project) generate(stats M) {
 					files[name] = p.textOutput(target, files[name])
 				}
 			}
-		} else if target == "schema-json" {
-			files["schema.json"] = encode(p.describe())
 		} else {
 			files = p.code(target)
 		}

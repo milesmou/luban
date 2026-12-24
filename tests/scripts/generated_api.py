@@ -37,7 +37,7 @@ def setup():
     write("Data/#Global.csv", "##var#mode=one,target\n##type,int#ref=battle.TbTarget\n,1\n")
     write("Data/#Zone.csv", '"##var#mode=list#index=id,code",id,code\n##type,int,string\n,1,east\n')
     run(exe, "-c", "cs-bin", "cs-dotnet-json", "typescript-bin",
-        "typescript-json", "javascript-bin", "javascript-json", "gdscript-json", "schema-json")
+        "typescript-json", "javascript-bin", "javascript-json", "gdscript-json")
 
 
 def cs():

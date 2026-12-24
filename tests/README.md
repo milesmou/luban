@@ -23,7 +23,7 @@ python -B -X utf8 tests/scripts/lazy_tables.py go/bin/luban.exe
 python -B -X utf8 tests/scripts/generated_api.py go/bin/luban.exe
 ```
 
-- `lazy_tables.py` 验证 CLI、诊断、输出保护、八个代码目标、增量复用、ByteBuf、版本检查、全量与懒加载、异步加载、卸载和失败重试。
+- `lazy_tables.py` 验证 CLI、诊断、输出保护、七个代码目标、Schema 标准输出和已移除目标的拒绝行为、增量复用、ByteBuf、版本检查、全量与懒加载、异步加载、卸载和失败重试。
 - `generated_api.py` 编译并执行 C# Bin、System.Text.Json、TS、JS 和 GDScript 调用端，覆盖嵌套容器、三层继承、集合引用、子命名空间、单例、多索引访问和缓存失效。C# 消费端使用 [runtime/csharp/](runtime/csharp/) 中的四个运行时文件。测试脚本在临时目录创建消费端工程，测试结束后清理。构建和发布 Go 工具无需安装 .NET。
 
 ## 维护固定基准

@@ -24,7 +24,7 @@
   - `.xlsx`：自动按工作表（Sheet）独立成表，直接使用 Sheet 名作为表名。
   - `.csv`：支持 `#表名[-注释].csv` 自动导入，强制 **UTF-8** 编码校验，彻底杜绝 GBK/ANSI 乱码隐患。
   - 支持在 A1 单元格直接声明 `#mode=one|list|map`、`#index=...`、`#group=...`、`#output=...`。
-- **聚焦常用目标**：内置 C#、TypeScript、JavaScript、GDScript 代码生成器与 `bin` / `json` 导出，支持数据校验、 `schema-json` 结构导出及 JSON 诊断。
+- **聚焦常用目标**：内置 C#、TypeScript、JavaScript、GDScript 代码生成器与 `bin` / `json` 导出，支持数据校验、`luban schema` 结构查询及 JSON 诊断。
 
 ---
 
@@ -32,7 +32,7 @@
 
 | 类别 | 内置支持 |
 | :--- | :--- |
-| **代码生成 (`-c`)** | `cs-bin`, `cs-dotnet-json`, `typescript-bin`, `typescript-json`, `javascript-bin`, `javascript-json`, `gdscript-json`, `schema-json` |
+| **代码生成 (`-c`)** | `cs-bin`, `cs-dotnet-json`, `typescript-bin`, `typescript-json`, `javascript-bin`, `javascript-json`, `gdscript-json` |
 | **数据导出 (`-d`)** | `bin`（默认 `.bin`）、`json`（默认紧凑 `.json`） |
 | **数据源 & Schema** | `.xlsx`（OpenXML）、`.csv`（强制 UTF-8，固定 `,` 分隔） |
 | **数据校验器** | `ref`, `range`, `set`, `size`, `index`, `regex`, `not-default`, `path` |
@@ -109,15 +109,15 @@ luban -c cs-bin typescript-bin javascript-json gdscript-json
 luban --dataDir Config -c cs-bin -x outputCodeDir=out/cs -x outputDataDir=out/bin
 ```
 
-**旧脚本迁移。** 请移除强制加载、严格校验、增量开关、诊断格式、语言和显式 Schema 路径参数。将自定义的结构定义文件按类型改名为 `__tables__`、`__beans__` 或 `__enums__`，保留 `.csv` 或 `.xlsx` 后缀，放在输入根目录或其 `Defines` 子目录。旧参数会触发命令行错误。
+**旧脚本迁移。** 查询完整结构请使用 `luban schema`。如需保存 JSON 文件，使用 `luban schema > schema.json`。 请移除强制加载、严格校验、增量开关、诊断格式、语言和显式 Schema 路径参数。将自定义的结构定义文件按类型改名为 `__tables__`、`__beans__` 或 `__enums__`，保留 `.csv` 或 `.xlsx` 后缀，放在输入根目录或其 `Defines` 子目录。旧参数会触发命令行错误。
 
 默认读取当前工作目录下的 `Data`，没有该目录时读取当前目录。可用 `--dataDir <目录>` 覆盖。已有脚本若依赖扫描整个项目且存在 `Data` 子目录，请显式传入 `--dataDir .`。
 
 - 直接运行 `luban` 会严格校验全部表，向标准输出写入 JSON 摘要，不生成文件。
-- `-c` 自动匹配数据格式。多个目标共用相同格式的数据，混用 Bin 和 JSON 时各导出一份。`schema-json` 只导出结构。单独用 `-d bin` 或 `-d json` 只生成数据。
+- `-c` 自动匹配数据格式。多个目标共用相同格式的数据，混用 Bin 和 JSON 时各导出一份。单独用 `-d bin` 或 `-d json` 只生成数据。
 - 默认输出到工作目录下的 `Gen/<分组目标>/<代码目标或数据格式>/`。分组目标默认为 `all`。显式指定的 `-d`、`outputCodeDir` 和 `outputDataDir` 优先。
 - 为兼容旧脚本，仅指定代码输出目录且省略 `-d` 和数据目录时只生成代码。要同时生成数据，可补上 `-d bin` 或 `-d json`。
-- 生成运行时代码或数据时始终严格校验，失败时不写入文件。数据导出自动复用未变化的表，可用 `--dryRun` 预览。单独导出 Schema 和查询表结构不加载数据行。
+- 生成运行时代码或数据时始终严格校验，失败时不写入文件。数据导出自动复用未变化的表，可用 `--dryRun` 预览。`luban schema` 和 `luban info` 只读取结构，不校验数据行。
 
 ### 常用命令行参数
 

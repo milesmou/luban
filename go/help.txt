@@ -23,7 +23,7 @@ Generation (strict validation and automatic incremental export):
   --dataVersion <version>     generate luban.version and version checks
   -c, --codeTarget <names>    cs-bin, cs-dotnet-json,
                               typescript-bin, typescript-json,
-                              javascript-bin, javascript-json, gdscript-json, schema-json
+                              javascript-bin, javascript-json, gdscript-json
   -d, --dataTarget <names>    bin (.bin) or json (compact .json)
   -x, --xargs <k=v>           extra args like -x outputCodeDir=... -x outputDataDir=...
                               -x bin.fileExt=bytes changes the binary suffix to .bytes

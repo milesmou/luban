@@ -28,9 +28,9 @@ def generate():
     write("Data/#Beta.csv", "##var,id,alpha\n##type,int,int#ref=TbAlpha\n,1,1\n")
     write("Data/#Order.csv", "##var,id,shop\n##type,int,int#ref=TbShop\n,1,1\n")
     base = [exe, "--dataDir", "Data", "-t", "all"]
-    run(*base, "-c", "schema-json", "-x", "outputCodeDir=schema")
-    schema = json.loads((root / "schema/schema.json").read_text(encoding="utf-8-sig"))
-    assert "TbItem" in json.dumps(schema)
+    schema = json.loads(subprocess.check_output([exe, "schema", "--dataDir", "Data", "-t", "all"], cwd=root))
+    assert schema["version"] == 2 and schema["target"] == "all"
+    assert "TbItem" in {t["name"] for t in schema["tables"]}
     run(*base)
     run(*base, "-c", "cs-bin", "-d", "bin", "--dataVersion", "v1",
         "-x", "outputCodeDir=cs-bin/versioned", "-x", "outputDataDir=cs-bin/versionedData",
@@ -61,9 +61,11 @@ def check_defaults():
     assert len(preview["changes"]) == 6 and all(c["action"] == "create" for c in preview["changes"])
     assert json.loads(call("schema").stdout)["tables"]
     assert not gen.exists()
-    call("-c", "schema-json")
-    assert (gen / "all/schema-json/schema.json").is_file()
-    assert len(list((gen / "all").iterdir())) == 1
+    for args in [("-c", "schema-json"), ("--codeTarget", "typescript-bin", "schema-json")]:
+        failure = call(*args, status=1)
+        assert not failure.stdout
+        assert json.loads(failure.stderr)["errors"][0]["code"] == "error.behaviour.not_exists"
+        assert not gen.exists()
     call("-c", "typescript-bin")
     assert (gen / "all/typescript-bin/schema.ts").exists()
     assert (gen / "all/bin/goods.bin").read_bytes() == (root / "cs-bin/data/goods.bin").read_bytes()
@@ -116,7 +118,10 @@ def check_agent():
     assert json.loads(invoke("get", "Item", "1")) == [{"id": 1, "price": 21}]
     assert invoke("get", "TbItem") == invoke("--query", "Item", "--id", "1")
     assert not json.loads(invoke("get", "Item", "2"))
-    assert json.loads(invoke("schema")) == json.loads((root / "schema/schema.json").read_bytes())
+    schema = json.loads(invoke("schema"))
+    assert {t["name"] for t in schema["tables"]} == {t["name"] for t in tables}
+    item = next(b for b in schema["beans"] if b["name"] == "Item")
+    assert [(f["name"], f["type"]) for f in item["fields"]] == [("id", "int"), ("price", "int")]
     for ns in ["blue", "red"]:
         write(f"Names/{ns}/#Item.csv", "##var,id\n##type,int\n,1\n")
     message = invoke("info", "Item", "--dataDir", "Names", status=1)["errors"][0]["message"]
@@ -179,8 +184,8 @@ def check_agent():
     # Exercise all registered code targets together with isolated output directories.
     targets = ["cs-bin", "cs-dotnet-json",
                "javascript-bin", "javascript-json", "typescript-bin",
-               "typescript-json", "gdscript-json", "schema-json"]
-    for removed in ["cs-simple-json", "cs-newtonsoft-json", "cs-editor-json"]:
+               "typescript-json", "gdscript-json"]
+    for removed in ["schema-json", "cs-simple-json", "cs-newtonsoft-json", "cs-editor-json"]:
         assert removed.encode() not in help_text
         report = invoke("-c", removed, "-d", "json", "-x", "outputCodeDir=obsolete/code",
                         "outputDataDir=obsolete/data", status=1)
@@ -231,7 +236,8 @@ def check_diagnostics():
     for args in [["list"], ["schema"], ["info", "Invalid"]]:
         result = subprocess.run([exe, *args], cwd=root / "Invalid", capture_output=True, check=True)
         assert not result.stderr and json.loads(result.stdout)
-    run(exe, "--dataDir", "Invalid", "-c", "schema-json", "-x", "outputCodeDir=invalidSchema")
+    schema = json.loads(subprocess.check_output([exe, "schema", "--dataDir", "Invalid"], cwd=root))
+    assert any(t["name"] == "TbInvalid" for t in schema["tables"])
 
 
 def check_positions():

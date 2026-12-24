@@ -234,12 +234,12 @@ func parse(args []string) *project {
 	codeOnly := true
 	for _, k := range o["codeTarget"] {
 		switch k {
-		case "cs-bin", "cs-dotnet-json", "typescript-bin", "typescript-json", "javascript-bin", "javascript-json", "gdscript-json", "schema-json":
+		case "cs-bin", "cs-dotnet-json", "typescript-bin", "typescript-json", "javascript-bin", "javascript-json", "gdscript-json":
 		default:
 			coded("other", "error.behaviour.not_exists", "Unknown code target: "+k)
 		}
 		codes = unique(codes, k)
-		if infer && k != "schema-json" {
+		if infer {
 			format := "json"
 			if strings.HasSuffix(k, "-bin") {
 				format = "bin"
@@ -291,16 +291,11 @@ func (p *project) run() any {
 	if p.action != "" && p.action != "get" {
 		return p.inspect()
 	}
-	load := !(len(o["codeTarget"]) == 1 && o["codeTarget"][0] == "schema-json" && len(o["dataTarget"]) == 0 && p.action == "")
-	stats := M{"version": 1, "ok": true, "exitCode": 0, "errors": []any{}}
-	if load {
-		n := p.validate()
-		stats["tables"] = len(p.tables)
-		stats["records"] = n
-	}
+	records := p.validate()
 	if p.action == "get" {
 		return p.inspect()
 	}
+	stats := M{"version": 1, "ok": true, "exitCode": 0, "errors": []any{}, "tables": len(p.tables), "records": records}
 	if len(o["codeTarget"])+len(o["dataTarget"]) > 0 {
 		p.generate(stats)
 	}

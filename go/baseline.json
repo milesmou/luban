@@ -17,25 +17,12 @@
       "code": "error.cli.argument"
     }
   ],
-  "args/-c schema-json -x outputFile=sub/test.json --dryRun": {
-    "changes": [
-      {
-        "action": "create",
-        "path": "Gen\\all\\schema-json\\sub\\test.json"
-      }
-    ],
-    "created": 1,
-    "deleted": 0,
-    "dryRun": true,
-    "errors": [],
-    "exitCode": 0,
-    "ok": true,
-    "reused": 0,
-    "tables": 1,
-    "unchanged": 0,
-    "updated": 0,
-    "version": 1
-  },
+  "args/-c schema-json --dryRun": [
+    {
+      "category": "other",
+      "code": "error.behaviour.not_exists"
+    }
+  ],
   "args/-c unknown": [
     {
       "category": "other",
