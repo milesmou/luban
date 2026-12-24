@@ -4,13 +4,12 @@
 
 Luban 是面向 AI Agent 与自动化流程的单文件游戏配置工具，基于 [focus-creative-games/luban](https://github.com/focus-creative-games/luban) v5.2.0 开发。正式构建使用 Go，内置模板与表格读取逻辑，运行时无需安装 Go 或 .NET。
 
-- [Agent 操作规范](AGENTS.md)
 - [命令使用指南](docs/Agent使用说明文档.md)
 - [数据表配置手册](docs/数据表配置说明文档.md)
 
 ## 安装
 
-通过 npm 安装，会自动按当前系统架构仅下载对应的平台二进制包（支持 `win32-x64`、`darwin-arm64`、`darwin-x64`、`linux-x64`、`linux-arm64`），并随包附带 `AGENTS.md` 与 `docs/` 两份中文手册：
+通过 npm 安装，会自动按当前系统架构仅下载对应的平台二进制包（支持 `win32-x64`、`darwin-arm64`、`darwin-x64`、`linux-x64`、`linux-arm64`），并随包附带 `docs/` 两份中文手册：
 
 ```bash
 npm install -D @milesmou/luban

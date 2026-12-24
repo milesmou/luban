@@ -132,7 +132,7 @@ def build_main_package(version: str) -> Path:
         shutil.rmtree(pkg_dir)
     pkg_dir.mkdir(parents=True, exist_ok=True)
 
-    for doc_name in ("LICENSE", "README.md", "AGENTS.md"):
+    for doc_name in ("LICENSE", "README.md"):
         src = ROOT / doc_name
         if not src.exists():
             raise FileNotFoundError(f"Required package file missing: {src}")
@@ -193,7 +193,6 @@ def build_main_package(version: str) -> Path:
                 "docs",
                 "index.js",
                 "index.d.ts",
-                "AGENTS.md",
                 "LICENSE",
                 "README.md",
             ],

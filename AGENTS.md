@@ -35,7 +35,7 @@ Luban 的主要使用者是 AI Agent。设计命令、诊断、文档和测试�
 - 工具源码与模板位于 [go/](go/README.md)，兼容性审计见 [tests/compatibility.md](tests/compatibility.md)，回归测试与 C# 下游验证见 [tests/README.md](tests/README.md)。
 - 构建环境需要 Go 1.24+ 与 Python 3.12（打包脚本仅依赖 Python 标准库，无需 .NET）。
 - 修改生成器后运行 `go -C go test ./...` 与回归测试；禁止用待测程序的输出覆盖 `go/baseline.json`。
-- 本地交叉编译并生成 5 平台 npm 包及 `@milesmou/luban` 主包（输出至 `go/bin/npm/`，随主包打入 `AGENTS.md` 与两份中文手册）：
+- 本地交叉编译并生成 5 平台 npm 包及 `@milesmou/luban` 主包（输出至 `go/bin/npm/`，随主包打入两份中文手册）：
   ```powershell
   python -X utf8 scripts/package_npm.py --version 1.0.3
   ```
