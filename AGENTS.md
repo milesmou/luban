@@ -18,8 +18,8 @@ Luban 的主要使用者是 AI Agent。设计命令、诊断、文档和测试�
 
 1. 先查后改。表名不明时用 `luban list`。用 `luban info Item Shop` 一次核对字段、分组、引用、枚举和 Bean。只在需要完整结构时用 `luban schema`。
 2. 查指定记录用 `luban get Item 1001 1002`。浏览大表先用 `luban get Item --where quality=RARE --limit 10`。删除或修改主键前，在未过滤的项目上运行 `luban refs Item 1001` 检查直接引用。
-3. 默认新建 UTF-8 无 BOM、逗号分隔的 `Data/#Item.csv`。仅在已有 XLSX 或用户指定时编辑目标工作表，保留 A1 和无关工作表。禁止创建旧版配置或 XML 定义。表头和数据示例见[配表手册](docs/数据表配置说明文档.md)。
-4. 修改后直接执行生成命令，仅导出 Bin，C#、TS、JS、GDScript 分别用 `-c cs`、`-c ts`、`-c js`、`-c gd`。需要可读数据时用 `luban get 表名`，查询、诊断和清单仍使用 JSON。使用 `gd` 时由加载函数返回 `PackedByteArray`，生成的 `schema.gd` 已内嵌 `ByteBuf`。只校验时运行 `luban`。查询只检查相关数据，不能代替全量校验。使用行标签过滤时另跑一次无过滤校验。
+3. 默认新建 UTF-8 无 BOM、逗号分隔的 `Data/#Item.csv`。仅在已有 XLSX 或用户指定时编辑目标工作表，保留 A1 和无关工作表。禁止创建旧版配置或 XML 定义。保留已有 `##type`、`##var` 行序、纵表标记和合并列。先核对 `__tables__` 的输入声明，显式绑定的工作表不会重复注册。下划线文件仍不参与自动导入。表头和数据示例见[配表手册](docs/数据表配置说明文档.md)。
+4. 修改后直接执行生成命令，仅导出 Bin，C#、TS、JS、GDScript 分别用 `-c cs`、`-c ts`、`-c js`、`-c gd`。需要可读数据时用 `luban get 表名`，查询、诊断和清单仍使用 JSON。使用 `gd` 时由加载函数返回 `PackedByteArray`，生成的 `schema.gd` 已内嵌 `ByteBuf`。只校验时运行 `luban`。命名检查按代码目标执行，交付前用实际目标运行 `--dryRun` 或生成命令。查询只检查相关数据，不能代替全量校验。使用行标签过滤时另跑一次无过滤校验。
 5. 退出码 0 读 stdout，失败读 stderr 中的 JSON。按 `errors` 的文件、行列、字段路径和 `expected` 批量修复，再重试。若 `truncated` 为真，仍有未列出的错误。禁止削弱校验器。自动化不要加 `-v`。
 6. 确认查到的表、键和业务值符合请求。汇报改动、实际检查、产物路径和仍有的错误。查无记录或未扫描到表时先核对范围，不据此推断可删除或可覆盖。
 

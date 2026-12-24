@@ -491,6 +491,44 @@ func (p *project) read(d *dtype, l location) any {
 func (p *project) column(t *table, f *field, r, end int) any {
 	s := t.s
 	l := location{t, r, f.col, t.b.name + "." + f.name, f.name, s.value(r, f.col), f.typ}
+	if f.typ.kind == "map" && f.end > f.col && !f.multi {
+		keys := -1
+		for i := s.varRow + 1; i < s.start; i++ {
+			if s.cell(i, 0) == "##var" {
+				keys = i
+				break
+			}
+		}
+		if keys < 0 {
+			schemaErr("Missing map keys for %s", f.name)
+		}
+		pairs := []any{}
+		seen := map[string]bool{}
+		for j := f.col; j <= f.end; j++ {
+			sub := l
+			sub.c = j
+			sub.r = keys
+			sub.raw = s.cell(keys, j)
+			if sub.raw == "" {
+				sub.err("data", "map", "Missing map key")
+			}
+			key := p.read(f.typ.args[0], sub)
+			id := fmt.Sprint(key)
+			if seen[id] {
+				sub.err("data", "parse_failed", "Duplicate key "+id)
+			}
+			seen[id] = true
+			sub.r = r
+			sub.raw = s.value(r, j)
+			if sub.raw == "" {
+				continue
+			}
+			sub.path += "[" + id + "]"
+			pairs = append(pairs, []any{key, p.read(f.typ.args[1], sub)})
+		}
+		p.verify(f.typ, l, pairs)
+		return pairs
+	}
 	if f.end == f.col && !f.multi {
 		return p.read(f.typ, l)
 	}
@@ -547,6 +585,17 @@ func (p *project) column(t *table, f *field, r, end int) any {
 	p.verify(f.typ, l, a)
 	return a
 }
+
+// Cells to the right of the field header can contain spreadsheet totals.
+func (s *sheet) emptyRecord(r int) bool {
+	row := s.rows[r]
+	for _, v := range row[:min(len(row), len(s.rows[s.varRow]))] {
+		if strings.TrimSpace(v) != "" {
+			return false
+		}
+	}
+	return true
+}
 func (p *project) validate(needed map[*table]bool) int {
 	count := 0
 	for _, main := range p.tables {
@@ -565,12 +614,12 @@ func (p *project) validate(needed map[*table]bool) int {
 			for r := s.start; r < len(s.rows); {
 				end := r + 1
 				if multi {
-					for end < len(s.rows) && s.cell(end, 1) == "" && s.cell(end, 0) == "" && strings.Join(s.rows[end], "") != "" {
+					for end < len(s.rows) && s.cell(end, 1) == "" && s.cell(end, 0) == "" && !s.emptyRecord(end) {
 						end++
 					}
 				}
 				tag := s.cell(r, 0)
-				if strings.HasPrefix(tag, "##") || strings.TrimSpace(strings.Join(s.rows[r], "")) == "" || tag != "" && (len(p.opt["includeTag"]) > 0 && !slices.Contains(p.opt["includeTag"], tag) || slices.Contains(p.opt["excludeTag"], tag)) {
+				if strings.HasPrefix(tag, "##") || s.emptyRecord(r) || tag != "" && (len(p.opt["includeTag"]) > 0 && !slices.Contains(p.opt["includeTag"], tag) || slices.Contains(p.opt["excludeTag"], tag)) {
 					r = end
 					continue
 				}

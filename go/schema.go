@@ -11,13 +11,14 @@ import (
 )
 
 type sheet struct {
-	abs        string
-	sheetIndex int
-	file, name string
-	rows       [][]string
-	vertical   bool
-	start      int
-	deferred   bool
+	abs                string
+	sheetIndex         int
+	file, name         string
+	rows               [][]string
+	vertical, declared bool
+	varRow             int
+	start              int
+	deferred           bool
 }
 
 func (s *sheet) source() M { m := M{"file": s.file}; put(m, "sheet", s.name); return m }
@@ -52,7 +53,7 @@ func (p *project) scan() {
 		}
 		baseName := strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))
 		isDef := !d.IsDir() && (baseName == "__beans__" || baseName == "__tables__" || baseName == "__enums__")
-		if (strings.ContainsAny(d.Name()[:1], "._~") && !isDef) || d.Type()&fs.ModeSymlink != 0 {
+		if (strings.ContainsAny(d.Name()[:1], ".~") || (d.IsDir() && strings.HasPrefix(d.Name(), "_"))) || d.Type()&fs.ModeSymlink != 0 {
 			if d.IsDir() {
 				return fs.SkipDir
 			}
@@ -66,33 +67,43 @@ func (p *project) scan() {
 		file = filepath.ToSlash(file)
 		abs, e := filepath.Abs(path)
 		check(e)
-		headersOnly := p.action != "" && !isDef
-		switch strings.ToLower(filepath.Ext(file)) {
-		case ".csv":
-			s := &sheet{abs: abs, file: file}
-			s.rows, s.deferred = csvRows(abs, file, headersOnly)
-			p.sheets[file] = s
-		case ".xlsx":
-			book, e := excelize.OpenFile(path)
-			check(e)
-			defer book.Close()
-			props, e := book.GetWorkbookProps()
-			check(e)
-			mac := props.Date1904 != nil && *props.Date1904
-			for index, name := range book.GetSheetList() {
-				if strings.ContainsAny(name[:1], "._~#") {
-					continue
-				}
-				rows, deferred := excelRows(book, name, mac, headersOnly)
-				s := &sheet{abs: abs, file: file, name: name, rows: rows, sheetIndex: index, deferred: deferred}
-				if !strings.HasPrefix(s.cell(0, 0), "##") {
-					continue
-				}
-				p.sheets[s.input()] = s
+		if strings.HasPrefix(d.Name(), "_") && !isDef {
+			if p.hidden == nil {
+				p.hidden = map[string]string{}
 			}
+			p.hidden[file] = abs
+			return nil
 		}
+		p.readInput(file, abs, isDef)
 		return nil
 	}))
+}
+func (p *project) readInput(file, abs string, isDef bool) {
+	headersOnly := p.action != "" && !isDef
+	switch strings.ToLower(filepath.Ext(file)) {
+	case ".csv":
+		s := &sheet{abs: abs, file: file}
+		s.rows, s.deferred = csvRows(abs, file, headersOnly)
+		p.sheets[file] = s
+	case ".xlsx":
+		book, e := excelize.OpenFile(abs)
+		check(e)
+		defer book.Close()
+		props, e := book.GetWorkbookProps()
+		check(e)
+		mac := props.Date1904 != nil && *props.Date1904
+		for index, name := range book.GetSheetList() {
+			if strings.ContainsAny(name[:1], "._~#") {
+				continue
+			}
+			rows, deferred := excelRows(book, name, mac, headersOnly)
+			s := &sheet{abs: abs, file: file, name: name, rows: rows, sheetIndex: index, deferred: deferred}
+			if !strings.HasPrefix(s.cell(0, 0), "##") {
+				continue
+			}
+			p.sheets[s.input()] = s
+		}
+	}
 }
 
 type field struct {
@@ -222,7 +233,7 @@ func (s *sheet) layout() {
 	if s.start > 0 {
 		return
 	}
-	if strings.HasPrefix(s.cell(0, 0), "##column") {
+	if verticalHeader(s.cell(0, 0)) {
 		s.vertical = true
 		var cols [][]string
 		for i, r := range s.rows {
@@ -234,14 +245,21 @@ func (s *sheet) layout() {
 			}
 		}
 		s.rows = cols
-		s.rows[0][0] = strings.Replace(s.rows[0][0], "##column", "##var", 1)
+		s.rows[0][0] = strings.Replace(strings.Replace(s.rows[0][0], "##var#column", "##var", 1), "##column", "##var", 1)
 	}
+	s.varRow = -1
 	for i := range s.rows {
 		v := s.cell(i, 0)
+		if s.varRow < 0 && (v == "##var" || strings.HasPrefix(v, "##var#")) {
+			s.varRow = i
+		}
 		if !strings.HasPrefix(v, "##") {
 			break
 		}
 		s.start = i + 1
+	}
+	if s.varRow < 0 {
+		schemaErr("Missing ##var in %s", s.file)
 	}
 }
 func (s *sheet) fields(host string, p *project) []*field {
@@ -259,8 +277,8 @@ func (s *sheet) fields(host string, p *project) []*field {
 		}
 		return ""
 	}
-	for j := 1; j < len(s.rows[0]); j++ {
-		name := s.cell(0, j)
+	for j := 1; j < len(s.rows[s.varRow]); j++ {
+		name := s.cell(s.varRow, j)
 		if name == "" || strings.HasPrefix(name, "#") {
 			continue
 		}
@@ -286,10 +304,10 @@ func (s *sheet) fields(host string, p *project) []*field {
 		f := &field{col: j, end: j, raw: get("type", j), host: host, comment: get("", j), groups: split(get("group", j))}
 		if strings.HasPrefix(name, "[") {
 			name = name[1:]
-			for f.end < len(s.rows[0]) && s.cell(0, f.end) != name+"]" {
+			for f.end < len(s.rows[s.varRow]) && s.cell(s.varRow, f.end) != name+"]" {
 				f.end++
 			}
-			if f.end >= len(s.rows[0]) {
+			if f.end >= len(s.rows[s.varRow]) {
 				schemaErr("Unclosed group %s", name)
 			}
 			j = f.end
@@ -319,10 +337,7 @@ func (p *project) addTable(s, src *sheet, name, value, comment string, meta map[
 		}
 	}
 	s.layout()
-	if !strings.HasPrefix(s.cell(0, 0), "##var") {
-		schemaErr("Missing ##var in %s", s.file)
-	}
-	for k, v := range tags(s.cell(0, 0)) {
+	for k, v := range tags(s.cell(s.varRow, 0)) {
 		if meta[k] == "" {
 			meta[k] = v
 		}
@@ -335,7 +350,7 @@ func (p *project) addTable(s, src *sheet, name, value, comment string, meta map[
 		schemaErr("Unknown bean %s", value)
 	} else {
 		for _, f := range b.fields {
-			f.col = slices.Index(s.rows[0], f.name)
+			f.col = slices.Index(s.rows[s.varRow], f.name)
 			f.end = f.col
 		}
 	}
@@ -427,6 +442,9 @@ func (p *project) schema() {
 	sheetPattern := compilePattern(p.x("tableImporter", "sheetPattern", "^([a-zA-Z0-9._]+)(-.*)?$"))
 	for _, k := range files {
 		s := p.sheets[k]
+		if s.declared {
+			continue
+		}
 		pattern := sheetPattern
 		raw := strings.TrimSpace(s.name)
 		if raw == "" {
@@ -479,9 +497,6 @@ func (p *project) schema() {
 		seen := map[string]bool{}
 		for _, f := range b.fields {
 			p.checkGroups(f.groups)
-			if pas(f.name) == short(b.name) {
-				coded("schema", "error.def.field.csharp_name_conflict", "C# member conflicts with enclosing type "+b.name)
-			}
 			if seen[f.name] {
 				coded("schema", "error.def.field.duplicate", "Duplicate field "+b.name+"."+f.name)
 			}

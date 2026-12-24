@@ -366,7 +366,12 @@ func (g *generator) checkNames() {
 	for _, b := range g.sortedBeans() {
 		check(b.name, "bean_")
 		for _, f := range b.fields {
-			check(f.name, "field_")
+			if g.lang == "cs" && pas(f.name) == short(b.name) {
+				coded("schema", "error.def.field.csharp_name_conflict", "C# member conflicts with enclosing type "+b.name)
+			}
+			if g.lang != "ts" || f.name != "type" {
+				check(f.name, "field_")
+			}
 		}
 	}
 	for _, e := range g.enumerations() {

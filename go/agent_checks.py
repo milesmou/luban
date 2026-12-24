@@ -144,4 +144,50 @@ def check_agent(exe):
         book.close()
         assert call("get", "First", "1") == [{"id": 1, "price": 5}]
         assert failure("get", "Second")["sheet"] == "Second"
+        # Exercise mixed automatic and explicit Excel inputs in a clean directory.
+        legacy = root / "Excel"
+        legacy.mkdir()
+        options = ["--dataDir", "Excel"]
+        (legacy / "_unused.xlsx").write_bytes(b"not a workbook")
+        (legacy / "__tables__.csv").write_text(
+            "##var,full_name,value_type,mode,read_schema_from_file,input\n"
+            ",TbGlobal,TGlobal,one,true,_Global.xlsx\n"
+            ",TbPlan,Plan,map,true,Plan@Plans.xlsx\n", encoding="utf8")
+        config = Workbook()
+        config.active.append(["##var#column", "##type", "##", None])
+        config.active.append(["limit", "int", None, 42])
+        config.save(legacy / "_Global.xlsx")
+        config.close()
+        book = Workbook()
+        plan = book.active
+        plan.title = "Plan"
+        plan.append(["##type", "int", "int", "map,int,int"])
+        plan.append(["##var", "id", "type", "scores"])
+        plan.append(["##", "ID"])
+        plan.append(["##var", None, None, 3, 4, 5])
+        plan.merge_cells("D1:F1")
+        plan.merge_cells("D2:F2")
+        plan.append([None, 1, 2, 7, None, 0])
+        plan.append([None, 2, 3])
+        plan.append([None] * 6 + [999])
+        skill = book.create_sheet("SkillType")
+        skill.append(["##type", "int"])
+        skill.append(["##var", "skill_type"])
+        skill.append([None, 1])
+        book.save(legacy / "Plans.xlsx")
+        assert call(*options)["records"] == 4
+        assert call("get", "Global", *options) == [{"limit": 42}]
+        assert call("get", "Plan", *options) == [
+            {"id": 1, "type": 2, "scores": [[3, 7], [5, 0]]},
+            {"id": 2, "type": 3, "scores": []}]
+        assert call(*options, "-c", "ts", "-x", "outputDataDir=ExcelBin", "outputCodeDir=ExcelTS")["tables"] == 3
+        assert (root / "ExcelBin/tbplan.bin").read_bytes() == bytes([2, 1, 2, 2, 3, 7, 5, 0, 2, 3, 0])
+        assert failure(*options, "-c", "cs", "--dryRun")["code"] == "error.def.field.csharp_name_conflict"
+        plan["F4"] = 3
+        book.save(legacy / "Plans.xlsx")
+        assert failure(*options)["row"] == 4
+        plan["F4"] = None
+        book.save(legacy / "Plans.xlsx")
+        assert failure(*options)["column"] == 6
+        book.close()
         print(f"{calls} Agent CLI checks passed")

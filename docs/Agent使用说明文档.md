@@ -58,6 +58,18 @@ luban -c ts --dataVersion 1.0.0
 | JS 和 TS | `new Tables(loader, true, version)` 或 `Tables.createAsync(loaderAsync, version)` |
 | GDScript | `Schema.CfgTables.check_version(version)` 返回 `true` 后再创建管理器 |
 
+### 核对已有 Excel 工程
+
+以项目使用 TypeScript、输入目录为 `Datas` 为例，在包含该目录的工作目录运行以下命令。
+
+```bash
+luban list --dataDir Datas
+luban --dataDir Datas
+luban -c ts --dataDir Datas --dryRun
+```
+
+先核对表名、来源和记录数，再生成代码。保留 `##type` 在前的横表、`##var#column` 纵表和多列 Map。显式指定的工作表只注册一次，同一文件中未绑定的普通工作表仍按名称自动导入。规则见[配表手册第 9 节](./数据表配置说明文档.md)。只校验数据不检查特定语言的命名冲突。需要 C# 时用 `luban -c cs --dataDir Datas --dryRun` 单独核对。
+
 ## 2. 选择生成目标
 
 C#、TypeScript、JavaScript、GDScript 分别使用 `-c cs`、`-c ts`、`-c js`、`-c gd`，全部读取 Bin。

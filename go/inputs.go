@@ -11,6 +11,10 @@ import (
 	"unicode/utf8"
 )
 
+func verticalHeader(s string) bool {
+	return strings.HasPrefix(s, "##column") || s == "##var#column" || strings.HasPrefix(s, "##var#column#")
+}
+
 // For horizontal tables, inspect only the header records on the first pass.
 // Vertical layouts and global definitions carry schema in their data rows.
 func csvHeader(path string) ([]byte, bool) {
@@ -31,7 +35,7 @@ func csvHeader(path string) ([]byte, bool) {
 		if !quoted {
 			start := strings.TrimSpace(strings.TrimPrefix(line, "\ufeff"))
 			start = strings.TrimSpace(strings.TrimPrefix(start, "\""))
-			if len(header) == 0 && strings.HasPrefix(start, "##column") {
+			if len(header) == 0 && verticalHeader(strings.TrimSuffix(strings.SplitN(start, ",", 2)[0], "\"")) {
 				return nil, false
 			}
 			if !strings.HasPrefix(start, "##") {
@@ -97,7 +101,7 @@ func excelRows(book *excelize.File, name string, mac, headersOnly bool) ([][]str
 		for iter.Next() {
 			row, e := iter.Columns(opts)
 			check(e)
-			if len(rows) == 0 && strings.HasPrefix(at(row, 0), "##column") {
+			if len(rows) == 0 && verticalHeader(at(row, 0)) {
 				headersOnly = false
 				break
 			}

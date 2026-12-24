@@ -28,6 +28,7 @@ type project struct {
 	extra, variants                            map[string]string
 	dir, target, module, manager, action, name string
 	groups                                     []string
+	hidden                                     map[string]string
 	sheets                                     map[string]*sheet
 	tables                                     []*table
 	beans                                      map[string]*bean

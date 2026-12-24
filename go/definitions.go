@@ -123,6 +123,15 @@ func (p *project) explicit(defs []*sheet) {
 			if file == "" {
 				continue
 			}
+			// Resolve an explicitly named file only from the safe directory walk.
+			_, path, qualified := strings.Cut(file, "@")
+			if !qualified {
+				path = file
+			}
+			if abs, ok := p.hidden[path]; ok {
+				p.readInput(path, abs, false)
+				delete(p.hidden, path)
+			}
 			if s := p.sheets[file]; s != nil {
 				inputs = append(inputs, s)
 				continue
@@ -157,6 +166,9 @@ func (p *project) explicit(defs []*sheet) {
 		t := p.tables[len(p.tables)-1]
 		t.variant = v
 		t.inputs = inputs
+		for _, input := range inputs {
+			input.declared = true
+		}
 		t.tags = attributes(at(r, 10))
 		for _, s := range inputs[1:] {
 			s.layout()
