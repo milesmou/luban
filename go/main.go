@@ -135,7 +135,7 @@ func parse(args []string) *project {
 			continue
 		case "codeTarget", "dataTarget", "xargs", "outputTable", "group", "includeTag", "excludeTag", "defineGroup", "variant":
 			multi = true
-		case "dataDir", "target", "manager", "topModule", "dataVersion", "limit", "offset", "where":
+		case "dataDir", "target", "manager", "fieldNaming", "topModule", "dataVersion", "limit", "offset", "where":
 		default:
 			cli("Unknown option: %s", args[i])
 		}
@@ -176,6 +176,12 @@ func parse(args []string) *project {
 			p.args = pos[2:]
 		default:
 			cli("Unknown command: %s", pos[0])
+		}
+	}
+	styles := []string{"original", "language", "camelCase", "PascalCase", "snake_case"}
+	for _, style := range o["fieldNaming"] {
+		if !slices.Contains(styles, style) {
+			panic(M{"category": "cli", "code": "error.cli.invalid_field_naming", "message": "Invalid --fieldNaming: " + style, "value": style, "expected": styles})
 		}
 	}
 	p.parseFilters()
@@ -313,7 +319,7 @@ func main() {
 		return
 	}
 	if p.opt["version"] != nil {
-		fmt.Fprintln(os.Stderr, "Luban 1.0.4 (Go)")
+		fmt.Fprintln(os.Stderr, "Luban 1.0.5 (Go)")
 		return
 	}
 	fmt.Println(string(encode(p.run())))

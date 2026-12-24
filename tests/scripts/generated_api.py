@@ -45,7 +45,7 @@ def setup():
 """)
     write("Data/#Global.csv", "##var#mode=one,target\n##type,int#ref=battle.TbTarget\n,1\n")
     write("Data/#Zone.csv", '"##var#mode=list#index=id,code",id,code\n##type,int,string\n,1,east\n')
-    run(exe, "-c", "cs", "ts", "js", "gd")
+    run(exe, "-c", "cs", "ts", "js", "gd", "--fieldNaming", "language")
 
 
 def cs():

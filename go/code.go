@@ -34,7 +34,47 @@ func pas(s string) string {
 	}
 	return v
 }
-func camel(s string) string { v := pas(s); return strings.ToLower(v[:1]) + v[1:] }
+func camel(s string) string {
+	v := pas(s)
+	if v == "" {
+		return ""
+	}
+	return strings.ToLower(v[:1]) + v[1:]
+}
+func (g *generator) fieldName(s string) string {
+	style := g.opt.val("fieldNaming", "original")
+	if style == "language" {
+		switch g.lang {
+		case "cs":
+			style = "PascalCase"
+		case "js", "ts":
+			style = "camelCase"
+		}
+	}
+	switch style {
+	case "camelCase":
+		return camel(s)
+	case "PascalCase":
+		return pas(s)
+	case "snake_case":
+		var out strings.Builder
+		upper := func(c byte) bool { return c >= 'A' && c <= 'Z' }
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if upper(c) {
+				// Split both itemID and HTTPServer at the word boundary.
+				if i > 0 && s[i-1] != '_' && (!upper(s[i-1]) || i+1 < len(s) && s[i+1] >= 'a' && s[i+1] <= 'z') {
+					out.WriteByte('_')
+				}
+				c += 'a' - 'A'
+			}
+			out.WriteByte(c)
+		}
+		return out.String()
+	}
+	return s
+}
+
 func quote(s string) string { return string(encode(s)) }
 func (g *generator) managerCode() {
 	var tables []M
@@ -229,7 +269,7 @@ func (g *generator) script() {
 			if f.host != b.name || !g.active(f.groups) {
 				continue
 			}
-			n := camel(f.name)
+			n := g.fieldName(f.name)
 			d := f.typ
 			if g.ts {
 				g.line("  readonly %s: %s", n, g.jsType(d))
@@ -257,7 +297,7 @@ func (g *generator) script() {
 					if g.ts {
 						g.line("  readonly %s_Index: Map<%s,%s>", n, g.jsType(child.b.field(key).typ), g.jsType(child))
 					}
-					init = append(init, "this."+n+"_Index = new Map(this."+n+".map(v => [v."+camel(key)+",v]))")
+					init = append(init, "this."+n+"_Index = new Map(this."+n+".map(v => [v."+g.fieldName(key)+",v]))")
 				}
 			}
 		}
@@ -285,7 +325,7 @@ func (g *generator) jsTable(t *table) {
 		g.line("  getData() { return this.rows[0] }")
 		for _, f := range t.b.fields {
 			if g.active(f.groups) {
-				n := camel(f.name)
+				n := g.fieldName(f.name)
 				g.line("  get %s() { return this.getData().%s }", n, n)
 				if f.typ.target != nil && f.typ.target.mode == "map" {
 					g.line("  get %s_ref() { return this.getData().%s_ref }", n, n)
@@ -300,7 +340,7 @@ func (g *generator) jsTable(t *table) {
 		var params, keys, values []string
 		typ := "string"
 		for j, key := range strings.Split(index, "+") {
-			n := camel(key)
+			n := g.fieldName(key)
 			v := fmt.Sprintf("k%d", j)
 			typ = g.jsType(t.b.field(key).typ)
 			params = append(params, v+g.ann(typ))
@@ -365,12 +405,21 @@ func (g *generator) checkNames() {
 	}
 	for _, b := range g.sortedBeans() {
 		check(b.name, "bean_")
+		seen := map[string]string{}
 		for _, f := range b.fields {
-			if g.lang == "cs" && pas(f.name) == short(b.name) {
+			n := g.fieldName(f.name)
+			if !valid(n) {
+				coded("codegen", "error.codegen.invalid_field_name", b.name+"."+f.name+" generates invalid identifier "+n)
+			}
+			if prev, ok := seen[n]; ok {
+				coded("codegen", "error.codegen.field_name_conflict", b.name+" fields "+prev+" and "+f.name+" both generate "+n)
+			}
+			seen[n] = f.name
+			if g.lang == "cs" && n == short(b.name) {
 				coded("schema", "error.def.field.csharp_name_conflict", "C# member conflicts with enclosing type "+b.name)
 			}
-			if g.lang != "ts" || f.name != "type" {
-				check(f.name, "field_")
+			if g.lang != "ts" || n != "type" {
+				check(n, "field_")
 			}
 		}
 	}

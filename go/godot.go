@@ -64,12 +64,12 @@ func (g *generator) godot() {
 			if f.host != b.name || !g.active(f.groups) {
 				continue
 			}
-			g.line("    var %s", f.name)
+			g.line("    var %s", g.fieldName(f.name))
 			expr := g.gdRead(f.typ)
 			if f.typ.nullable {
 				expr += " if src.read_bool() else null"
 			}
-			init = append(init, "self."+f.name+" = "+expr)
+			init = append(init, "self."+g.fieldName(f.name)+" = "+expr)
 		}
 		if len(init) == 0 {
 			init = append(init, "pass")
@@ -87,18 +87,18 @@ func (g *generator) godot() {
 		g.line("            rows.append(row)")
 		switch t.mode {
 		case "map":
-			g.line("            by_key[row.%s] = row\n    func get_data_map(): return by_key\n    func get_item(key): return by_key.get(key)", t.key)
+			g.line("            by_key[row.%s] = row\n    func get_data_map(): return by_key\n    func get_item(key): return by_key.get(key)", g.fieldName(t.key))
 		case "one":
 			g.line("    func get_data(): return rows[0]")
 			for _, f := range t.b.fields {
 				if g.active(f.groups) {
-					g.line("    var %s:\n        get: return rows[0].%s", f.name, f.name)
+					g.line("    var %s:\n        get: return rows[0].%s", g.fieldName(f.name), g.fieldName(f.name))
 				}
 			}
 		case "list":
 			if len(split(t.key)) > 1 {
 				for _, k := range split(t.key) {
-					g.line("            _%s_data_map[row.%s] = row", k, k)
+					g.line("            _%s_data_map[row.%s] = row", k, g.fieldName(k))
 				}
 				for _, k := range split(t.key) {
 					g.line("    func get_%s_data_map(): return _%s_data_map\n    func get_item_by_%s(key): return _%s_data_map.get(key)", k, k, k, k)

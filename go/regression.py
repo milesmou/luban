@@ -116,7 +116,7 @@ def fixtures(exe, root):
     ]:
         (data / "#Test.csv").write_text(f"##var,id,{name}\n##type,int,{kind}\n,1,1\n", encoding="utf8")
         # The historical test-name collision is specific to the C# target.
-        flags = ["-c", "cs", "--dryRun"] if name == "test" else args
+        flags = ["-c", "cs", "--fieldNaming", "PascalCase", "--dryRun"] if name == "test" else args
         yield f"schema/{name}/{' '.join(args)}", probe(exe, work, *flags)
     (data / "#Test.csv").write_text("##var,id,val\n##type,int,int\n,1,1\n", encoding="utf8")
     book = Workbook()

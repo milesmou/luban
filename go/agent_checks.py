@@ -182,7 +182,8 @@ def check_agent(exe):
             {"id": 2, "type": 3, "scores": []}]
         assert call(*options, "-c", "ts", "-x", "outputDataDir=ExcelBin", "outputCodeDir=ExcelTS")["tables"] == 3
         assert (root / "ExcelBin/tbplan.bin").read_bytes() == bytes([2, 1, 2, 2, 3, 7, 5, 0, 2, 3, 0])
-        assert failure(*options, "-c", "cs", "--dryRun")["code"] == "error.def.field.csharp_name_conflict"
+        assert call(*options, "-c", "cs", "--dryRun")["tables"] == 3
+        assert failure(*options, "-c", "cs", "--fieldNaming", "PascalCase", "--dryRun")["code"] == "error.def.field.csharp_name_conflict"
         plan["F4"] = 3
         book.save(legacy / "Plans.xlsx")
         assert failure(*options)["row"] == 4
@@ -190,4 +191,31 @@ def check_agent(exe):
         book.save(legacy / "Plans.xlsx")
         assert failure(*options)["column"] == 6
         book.close()
+        names = root / "Names"
+        names.mkdir()
+        source = names / "#Entry.csv"
+        source.write_text("##var,item_id,maxHTTPCount\n##type,int,int\n,1,2\n", encoding="utf8")
+        targets = ["--dataDir", "Names", "-t", "names", "-c", "cs", "ts", "js", "gd"]
+        output = root / "Gen/names"
+        for flags, key, field in [
+            ([], "item_id", "maxHTTPCount"),
+            (["--fieldNaming=original"], "item_id", "maxHTTPCount"),
+            (["--fieldNaming", "camelCase"], "itemId", "maxHTTPCount"),
+            (["--fieldNaming", "PascalCase"], "ItemId", "MaxHTTPCount"),
+            (["--fieldNaming", "snake_case"], "item_id", "max_http_count"),
+        ]:
+            call(*targets, *flags)
+            assert (output / "bin/tbentry.bin").read_bytes() == bytes([1, 1, 2])
+            for lang, receiver in [("cs", "v"), ("js", "row"), ("ts", "row"), ("gd", "row")]:
+                code = "\n".join(p.read_text(encoding="utf8") for p in (output / lang).rglob("*." + lang))
+                assert f"{receiver}.{key}" in code and f".{field} =" in code, (lang, flags)
+        assert call("get", "Entry", "1", "--dataDir", "Names", "--fieldNaming", "camelCase") == [
+            {"item_id": 1, "maxHTTPCount": 2}]
+        bad = failure(*targets, "--fieldNaming", "default")
+        assert bad["code"] == "error.cli.invalid_field_naming" and bad["value"] == "default"
+        assert "language" in bad["expected"] and "default" not in bad["expected"]
+        for field, code in [("itemId", "field_name_conflict"), ("_1", "invalid_field_name"),
+                            ("Class", "field_preserved_keyword")]:
+            source.write_text(f"##var,item_id,{field}\n##type,int,int\n,1,2\n", encoding="utf8")
+            assert failure(*targets, "--fieldNaming", "camelCase", "--dryRun")["code"] == "error.codegen." + code
         print(f"{calls} Agent CLI checks passed")

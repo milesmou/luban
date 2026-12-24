@@ -84,6 +84,22 @@ luban -c cs -x bin.fileExt=bytes -x outputCodeDir=Gen/Bytes/Code -x outputDataDi
 
 用 `--topModule` 设置命名空间，用 `--manager` 设置管理类名。
 
+<a id="field-naming"></a>
+
+**选择生成代码的字段名**
+
+C#、TypeScript、JavaScript 和 GDScript 默认原样保留表和 Bean 的字段名。一次生成多个目标时，`--fieldNaming` 对所有目标生效。查询、索引配置和引用配置仍用原名，Bin 内容不变。
+
+| 参数值 | `item_id` | `maxCount` |
+|---|---|---|
+| `original`（省略参数时） | `item_id` | `maxCount` |
+| `camelCase` | `itemId` | `maxCount` |
+| `PascalCase` | `ItemId` | `MaxCount` |
+| `snake_case` | `item_id` | `max_count` |
+| `language`（按语言） | C# 为 `ItemId`，TS/JS 为 `itemId`，GD 为 `item_id` | C# 为 `MaxCount`，其余为 `maxCount` |
+
+使用[配表手册](./数据表配置说明文档.md)中的 Shop 表及其依赖，执行 `luban -c ts --fieldNaming camelCase`。成功时 `Gen/all/ts/schema.ts` 中的商品字段为 `itemId`。若返回 `error.cli.invalid_field_naming`，按 `expected` 核对参数值。若返回 `error.codegen.field_name_conflict` 或 `error.codegen.invalid_field_name`，检查转换后的重名或非法标识符，调整命名方式后重试。
+
 `-t` 可选 `all`、`client`（c）、`server`（s）、`editor`（e）。使用 `-g` 指定分组，例如 `-t custom -g c,s`。
 
 一次生成多种语言时，在 `-c` 后列出目标即可。以下示例共用一份二进制数据。
@@ -120,6 +136,7 @@ luban schema
 | :--- | :--- | :--- |
 | `--dataDir <dir>` | 优先 `Data`，其次 `.` | 数据源根目录 |
 | `-t, --target <name>` | `all` | 导出目标：`all` / `client`(`c`) / `server`(`s`) / `editor`(`e`) 或自定义名 |
+| `--fieldNaming <style>` | `original` | [生成代码的字段名](#field-naming)，可选 `original`、`camelCase`、`PascalCase`、`snake_case`、`language` |
 | `--topModule <ns>` | `cfg` | 顶级命名空间（传 `""` 为无命名空间） |
 | `--manager <name>` | `Tables` | 根表管理类名 |
 | `-g, --group <g1,g2>` | 按 target 映射 | 覆盖当前目标导出的分组 |

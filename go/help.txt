@@ -1,4 +1,4 @@
-Luban 1.0.1 (Go: C#, TypeScript, JavaScript, GDScript | xlsx, UTF-8 csv | bin)
+Luban 1.0.5 (Go: C#, TypeScript, JavaScript, GDScript | xlsx, UTF-8 csv | bin)
 Usage: Luban [list | info <tables...> | get <table> [ids...] | refs <table> <id> | schema] [options]
 
 Quick start:
@@ -35,6 +35,8 @@ Generation (strict validation and automatic incremental export):
 Advanced options:
   Schema files: __tables__, __beans__, __enums__ (.csv or .xlsx) in the input directory or Defines/
   --topModule <ns>            top module / namespace (default: cfg; pass "" for none)
+  --fieldNaming <style>       original (default), camelCase, PascalCase, snake_case
+                              or language (cs: PascalCase, ts/js: camelCase, gd: original)
   --manager <name>            root tables manager class name (default: Tables)
   -g, --group <groups>        override groups for current target, e.g. -g c,s
   --defineGroup <specs>       define available groups (default: c,s,e:optional)

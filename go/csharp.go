@@ -117,7 +117,7 @@ func (g *generator) csBean(b *bean) {
 		if f.host != b.name || !g.active(f.groups) {
 			continue
 		}
-		n := pas(f.name)
+		n := g.fieldName(f.name)
 		if n == name {
 			schemaErr("C# field and class name conflict %s", name)
 		}
@@ -125,17 +125,17 @@ func (g *generator) csBean(b *bean) {
 		typ := g.csType(d)
 		g.line("    public readonly %s %s;", typ, n)
 		expr := g.csRead(d, 0)
-		init = append(init, n+" = "+expr+";")
+		init = append(init, "this."+n+" = "+expr+";")
 		if t := d.target; t != nil && t.mode == "map" && len(d.args) == 0 {
 			g.line("    public %s %s_Ref;", g.csName(t.b.name), n)
-			key := n
+			key := "this." + n
 			if d.nullable && typ != "string" {
 				key += ".GetValueOrDefault()"
 			}
 			resolve = append(resolve, n+"_Ref = tables."+short(t.name)+".GetOrDefault("+key+");")
 		}
 		if d.b != nil {
-			resolve = append(resolve, n+"?.ResolveRef(tables);")
+			resolve = append(resolve, "this."+n+"?.ResolveRef(tables);")
 		}
 		if len(d.args) > 0 {
 			child := d.args[len(d.args)-1]
@@ -146,14 +146,14 @@ func (g *generator) csBean(b *bean) {
 				g.line("    public %s %s_Ref;", g.csType(&ref), n)
 				getter := "tables." + short(t.name) + ".GetOrDefault"
 				if d.kind == "map" {
-					resolve = append(resolve, n+"_Ref = "+n+".ToDictionary(pair => pair.Key, pair => "+getter+"(pair.Value));")
+					resolve = append(resolve, n+"_Ref = this."+n+".ToDictionary(pair => pair.Key, pair => "+getter+"(pair.Value));")
 				} else {
 					suffix := map[string]string{"list": "ToList", "set": "ToHashSet", "array": "ToArray"}[d.kind]
-					resolve = append(resolve, n+"_Ref = "+n+".Select(item => "+getter+"(item))."+suffix+"();")
+					resolve = append(resolve, n+"_Ref = this."+n+".Select(item => "+getter+"(item))."+suffix+"();")
 				}
 			}
 			if child.b != nil {
-				source := n
+				source := "this." + n
 				if d.kind == "map" {
 					source += ".Values"
 				}
@@ -161,7 +161,7 @@ func (g *generator) csBean(b *bean) {
 			}
 			if key := d.attrs["index"]; key != "" {
 				g.line("    public readonly Dictionary<%s,%s> %s_Index;", g.csType(child.b.field(key).typ), g.csType(child), n)
-				init = append(init, n+"_Index = "+n+".ToDictionary(v => v."+pas(key)+");")
+				init = append(init, n+"_Index = this."+n+".ToDictionary(v => v."+g.fieldName(key)+");")
 			}
 		}
 	}
@@ -193,7 +193,7 @@ func (g *generator) csTable(t *table) {
 		g.line("    public %s Data => rows[0];", bean)
 		for _, f := range t.b.fields {
 			if g.active(f.groups) {
-				g.line("    public %s %s => Data.%s;", g.csType(f.typ), pas(f.name), pas(f.name))
+				g.line("    public %s %s => Data.%s;", g.csType(f.typ), g.fieldName(f.name), g.fieldName(f.name))
 			}
 		}
 	} else {
@@ -208,7 +208,7 @@ func (g *generator) csTable(t *table) {
 			keys = append(keys, n)
 			args = append(args, typ+" "+n)
 			types = append(types, typ)
-			values = append(values, "v."+pas(key))
+			values = append(values, "v."+g.fieldName(key))
 		}
 		tuple := func(a []string) string {
 			if len(a) == 1 {

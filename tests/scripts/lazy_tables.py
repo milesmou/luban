@@ -305,23 +305,23 @@ Luban.ByteBuf Read(string file) {
 }
 try { new versioned.Tables(Read, "old"); throw new Exception(); } catch (InvalidOperationException) { }
 var version = File.ReadAllText("cs/versionedData/luban.version");
-Check(new versioned.Tables(Read, true, version).TbItem[1].Price == 21);
+Check(new versioned.Tables(Read, true, version).TbItem[1].price == 21);
 reads = 0;
 var eager = new Tables(Read);
-Check(reads == 5 && eager.TbOrder[1].Shop_Ref.Item_Ref.Price == 21);
+Check(reads == 5 && eager.TbOrder[1].shop_Ref.item_Ref.price == 21);
 reads = 0;
 var t = new Tables(Read, lazy: true);
 Check(reads == 0 && !t.IsLoaded("TbOrder"));
 var first = t.TbOrder;
-Check(first == t.Load("TbOrder") && first[1].Shop_Ref.Item_Ref == t.TbItem[1] && reads == 3);
-Check(t.TbAlpha[1].Beta_Ref.Alpha_Ref == t.TbAlpha[1] && reads == 5);
+Check(first == t.Load("TbOrder") && first[1].shop_Ref.item_Ref == t.TbItem[1] && reads == 3);
+Check(t.TbAlpha[1].beta_Ref.alpha_Ref == t.TbAlpha[1] && reads == 5);
 Check(t.Unload("TbItem") && !t.IsLoaded("TbOrder") && t.IsLoaded("TbAlpha"));
 Check(!t.Unload("TbItem"));
 fail = true;
 try { t.Load("TbOrder"); throw new Exception(); } catch (IOException) { }
 Check(!t.IsLoaded("TbOrder") && !t.IsLoaded("TbShop") && t.IsLoaded("TbAlpha"));
 fail = false;
-Check(t.TbOrder[1].Shop_Ref.Item_Ref != first[1].Shop_Ref.Item_Ref);
+Check(t.TbOrder[1].shop_Ref.item_Ref != first[1].shop_Ref.item_Ref);
 Check(t.Unload("TbBeta") && !t.IsLoaded("TbAlpha"));
 t.UnloadAll();
 Check(!t.IsLoaded("TbShop"));
