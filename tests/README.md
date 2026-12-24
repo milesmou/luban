@@ -16,7 +16,7 @@ The tests cover pipeline isolation, schema diagnostics, variant selection and sa
 
 Install the NativeAOT build tools for the host platform, Python 3, Node.js,
 TypeScript (tsc) and Godot 4. Set GODOT to the executable path if it is not on PATH.
-The Linux CI workflow pins the TypeScript and Godot versions.
+The integration suite has been tested with TypeScript 5.9.3 and Godot 4.5.1.
 
 ```bash
 dotnet publish src/Luban/Luban.csproj -c Release -r linux-x64

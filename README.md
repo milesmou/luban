@@ -158,14 +158,11 @@ dotnet publish src/Luban/Luban.csproj -c Release -r osx-arm64
 
 ## GitHub Actions 发布
 
-在 Actions 中手动运行 **Release NativeAOT** 可验证构建并下载产物。推送以 `v` 开头的 Git 标签（例如 `v5.2.1`）时，Windows x64 和 macOS ARM64 分别在原生 Runner 上并行编译。两个压缩包解压后都通过启动测试，且 Linux 汇总任务核对程序架构后，工作流才会创建对应标签的 GitHub Release。
+当前仅发布 Windows x64。**Release NativeAOT** 工作流生成 `luban-win-x64.zip`，内含 `luban.exe`、`Agent使用说明文档.md` 和 `数据表配置说明文档.md`。发布前会解压核对文件、验证程序架构并运行 `luban.exe --help`。
 
-| 压缩包 | 可执行文件 |
-| --- | --- |
-| `luban-win-x64.zip` | `luban.exe` |
-| `luban-osx-arm64.zip` | `luban` |
-
-每个压缩包根目录还包含 `Agent使用说明文档.md` 和 `数据表配置说明文档.md`。手动运行默认只上传构建产物。填写已有的 `v` 开头标签可为该标签补发 Release。若 Release 已存在，工作流会替换两个同名压缩包，保留发布说明和其他附件。ARM64 Runner 不可用时，勾选 `intel_mac` 可由 Intel Mac 交叉编译 ARM64 程序，此时用架构和签名检查代替 macOS 启动测试。
+- 推送以 `v` 开头的标签（如 `v1.0.1`）会自动发布到 GitHub Releases。
+- 手动运行时，留空 `release_tag` 仅生成 Actions 构建产物。填写已有的 `v` 开头标签可重新构建并发布该标签。
+- 如果 Release 已存在，只替换 `luban-win-x64.zip`，保留发布说明和其他附件。
 
 ## 致谢与许可
 

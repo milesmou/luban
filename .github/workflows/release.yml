@@ -5,14 +5,6 @@ on:
     tags: ['v*']
   workflow_dispatch:
     inputs:
-      intel_mac:
-        description: Build ARM64 on an Intel Mac if ARM64 runners are unavailable
-        type: boolean
-        default: false
-      arm_runner:
-        description: macOS ARM64 runner image
-        type: choice
-        options: [macos-latest, macos-15, macos-26]
       release_tag:
         description: Existing v-prefixed tag to build and release (blank for build only)
         type: string
@@ -23,106 +15,68 @@ permissions:
 
 jobs:
   build:
-    name: Build ${{ matrix.rid }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            rid: win-x64
-            binary: luban.exe
-          - os: ${{ inputs.intel_mac && 'macos-15-intel' || inputs.arm_runner || 'macos-latest' }}
-            rid: osx-arm64
-            binary: luban
-    runs-on: ${{ matrix.os }}
+    name: Build Windows x64
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.13'
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
 
       - name: Publish NativeAOT
-        run: >-
-          dotnet publish src/Luban/Luban.csproj -c Release
-          -r ${{ matrix.rid }} -p:PublishAot=true -o publish
+        run: dotnet publish src/Luban/Luban.csproj -c Release -r win-x64 -p:PublishAot=true -o publish
 
-      - name: Apply ad hoc signature after native linking
-        if: runner.os == 'macOS'
-        run: codesign --force --sign - publish/luban
-
-      - name: Package and verify the standalone program
-        shell: python
-        env:
-          RID: ${{ matrix.rid }}
-          BINARY: ${{ matrix.binary }}
+      - name: Package and verify Windows x64
+        shell: pwsh
         run: |
-          import os
-          import platform
-          from pathlib import Path
-          import subprocess
-          import tempfile
-          from zipfile import ZipFile, ZIP_DEFLATED
-
-          binary = os.environ["BINARY"]
-          docs = ["Agent使用说明文档.md", "数据表配置说明文档.md"]
-          archive = "luban-" + os.environ["RID"] + ".zip"
-          with ZipFile(archive, "w", ZIP_DEFLATED) as package:
-              for name in [binary, *docs]:
-                  package.write(Path("publish") / name, name)
-
-          with ZipFile(archive) as package, tempfile.TemporaryDirectory() as tmp:
-              package.extractall(tmp)
-              for name in docs:
-                  if (Path(tmp) / name).read_bytes() != (Path("docs") / name).read_bytes():
-                      raise SystemExit(f"Document mismatch: {name}")
-              exe = Path(tmp) / binary
-              if os.name != "nt":
-                  # Python's extractall does not restore Unix permissions.
-                  mode = package.getinfo(binary).external_attr >> 16
-                  exe.chmod(mode & 0o777)
-                  subprocess.run(["lipo", "-verify_arch", "arm64", exe], check=True)
-                  subprocess.run(["codesign", "--verify", exe], check=True)
-              if os.name == "nt" or platform.machine() == "arm64":
-                  subprocess.run([exe, "--help"], cwd=tmp, check=True)
+          $files = 'luban.exe', 'Agent使用说明文档.md', '数据表配置说明文档.md'
+          $paths = $files | ForEach-Object { Join-Path publish $_ }
+          Compress-Archive -LiteralPath $paths -DestinationPath luban-win-x64.zip
+          Expand-Archive -LiteralPath luban-win-x64.zip -DestinationPath verify
+          foreach ($name in $files) {
+            $source = if ($name -eq 'luban.exe') { 'publish' } else { 'docs' }
+            if ((Get-FileHash "$source/$name").Hash -ne (Get-FileHash "verify/$name").Hash) {
+              throw "Archive mismatch: $name"
+            }
+          }
+          $exe = [IO.File]::ReadAllBytes((Resolve-Path 'verify/luban.exe').Path)
+          $pe = [BitConverter]::ToInt32($exe, 0x3c)
+          if ([BitConverter]::ToUInt32($exe, $pe) -ne 0x4550 -or
+              [BitConverter]::ToUInt16($exe, $pe + 4) -ne 0x8664) {
+            throw 'Expected a Windows x64 executable'
+          }
+          Set-Location verify
+          ./luban.exe --help
 
       - uses: actions/upload-artifact@v6
         with:
-          name: luban-${{ matrix.rid }}
-          path: luban-${{ matrix.rid }}.zip
+          name: luban-win-x64
+          path: luban-win-x64.zip
           if-no-files-found: error
           compression-level: 0
 
   release:
     needs: build
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || startsWith(inputs.release_tag, 'v')
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v7
         with:
-          pattern: luban-*
-          merge-multiple: true
-      - name: Verify architectures and publish both packages
+          name: luban-win-x64
+      - name: Publish Windows x64 package
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          unzip -p luban-win-x64.zip luban.exe > win.exe
-          unzip -p luban-osx-arm64.zip luban > mac
-          file win.exe | grep -E 'PE32\+.*x86-64'
-          file mac | grep -E 'Mach-O 64-bit.*arm64'
-          packages=(luban-win-x64.zip luban-osx-arm64.zip)
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null; then
-            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${packages[@]}"
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber luban-win-x64.zip
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --verify-tag --generate-notes --title "Luban $TAG" "${packages[@]}"
+              --verify-tag --generate-notes --title "Luban $TAG" luban-win-x64.zip
           fi
