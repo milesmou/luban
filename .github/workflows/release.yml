@@ -90,3 +90,67 @@ jobs:
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --verify-tag --generate-notes --title "Luban $TAG" luban.zip
           fi
+
+  publish-npm:
+    name: Publish @milesmou/luban npm packages
+    needs: windows
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || startsWith(inputs.release_tag, 'v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: 'stable'
+          cache-dependency-path: go/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build and verify platform npm packages
+        env:
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          python3 -X utf8 scripts/package_npm.py --version "$VERSION"
+          ./go/bin/npm/luban-linux-x64/bin/luban --version
+          LUBAN_BIN="$(pwd)/go/bin/npm/luban-linux-x64/bin/luban" node go/bin/npm/luban/bin/luban.js --version
+      - name: Publish platform and main packages to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${NODE_AUTH_TOKEN:-}" ]]; then
+            echo "NPM_TOKEN secret is not configured; skipping npm publish."
+            exit 0
+          fi
+
+          VERSION="${TAG#v}"
+          NPM_TAG="latest"
+          if [[ "$VERSION" == *-* ]]; then
+            NPM_TAG="next"
+          fi
+
+          NPMRC_PATH="${RUNNER_TEMP}/publish.npmrc"
+          printf '//registry.npmjs.org/:_authToken=%s\nregistry=https://registry.npmjs.org/\n' "$NODE_AUTH_TOKEN" > "$NPMRC_PATH"
+          trap 'rm -f "$NPMRC_PATH"' EXIT
+
+          # Publish platform packages first so optionalDependencies resolve immediately
+          for pkg in luban-win32-x64 luban-darwin-arm64 luban-darwin-x64 luban-linux-x64 luban-linux-arm64 luban; do
+            pkg_dir="go/bin/npm/${pkg}"
+            pkg_name=$(node -p "require('./${pkg_dir}/package.json').name")
+            if npm view "${pkg_name}@${VERSION}" version >/dev/null 2>&1; then
+              echo "Skipping ${pkg_name}@${VERSION} (already published)"
+              continue
+            fi
+            echo "Publishing ${pkg_name}@${VERSION} (tag: ${NPM_TAG})..."
+            NPM_CONFIG_USERCONFIG="$NPMRC_PATH" npm publish "./${pkg_dir}" --access public --provenance --tag "$NPM_TAG"
+          done
