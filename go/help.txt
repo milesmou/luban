@@ -1,4 +1,4 @@
-Luban 1.0.0 (Go: C#, TypeScript, JavaScript, GDScript | xlsx, UTF-8 csv | bin)
+Luban 1.0.1 (Go: C#, TypeScript, JavaScript, GDScript | xlsx, UTF-8 csv | bin)
 Usage: Luban [list | info <tables...> | get <table> [ids...] | refs <table> <id> | schema] [options]
 
 Quick start:
