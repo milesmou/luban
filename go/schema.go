@@ -552,13 +552,10 @@ func (p *project) find(name string) *table {
 			names = append(names, t.name)
 		}
 	}
-	if len(match) != 1 {
-		if len(names) == 0 {
-			for _, candidate := range p.visible() {
-				names = append(names, candidate.name, strings.TrimPrefix(short(candidate.name), "Tb"))
-			}
-			unknown("table", name, names)
-		}
+	if len(match) == 0 {
+		unknown("table", name)
+	}
+	if len(match) > 1 {
 		cli("Ambiguous table %s: %s", name, strings.Join(names, ", "))
 	}
 	return match[0]

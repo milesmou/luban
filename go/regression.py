@@ -79,10 +79,9 @@ def fixtures(exe, root):
         schema = run(exe, work, "schema", *args)
         yield label + "/schema", digest(json.dumps(schema, sort_keys=True).encode())
         yield label + "/list", run(exe, work, "list", *args)
-        run(exe, work, "-d", "bin", "json", *args)
-        for fmt in ("bin", "json"):
-            files = (work / "Gen" / schema["target"] / fmt).glob("*." + fmt)
-            yield label + "/" + fmt, {f.name: digest(f.read_bytes()) for f in files if not f.name.startswith(".")}
+        run(exe, work, "-d", "bin", *args)
+        files = (work / "Gen" / schema["target"] / "bin").glob("*.bin")
+        yield label + "/bin", {f.name: digest(f.read_bytes()) for f in files if not f.name.startswith(".")}
 
     work = root / "inheritance"
     yield "inheritance/records", probe(exe, work, "get", "Buff")
@@ -102,17 +101,12 @@ def fixtures(exe, root):
     for args in [
         ["--invalid"], ["--id", "1"], ["list", "--dryRun"], ["get", "Test", "-1"],
         ["--dataVersion", "../bad"], ["-c", "unknown"], ["-d", "unknown"],
-        ["-d", "json", "-x", "json.compact=invalid"], ["-d", "bin", "-x", "outputDataDir=Data"],
+        ["-d", "bin", "-x", "outputDataDir=Data"],
         ["-d", "bin", "-x", "outputSaver=unknown"], ["-d", "bin", "-x", "dataExporter=unknown"],
         ["info", "Test"], ["list", "-x", "tableImporter.tableNameFormat=Config{0}"],
         ["get", "Test", "1"], ["-c", "schema-json", "--dryRun"],
     ]:
         yield "args/" + " ".join(args), probe(exe, work, *args)
-    for i, extra in enumerate([["json.compact=0", "data.lineEnding=lf", "json.fileEncoding=utf-16"],
-                               ["json.compact=false", "data.lineEnding=crlf", "json.fileExt=txt"]]):
-        run(exe, work, "-d", "json", "-x", *extra, f"outputDataDir=out{i}")
-        yield f"encoding/{i}", {f.name: digest(f.read_bytes()) for f in (work / f"out{i}").glob("tbtest.*")}
-
     for name, kind, args in [
         ("test", "int", []), ("number", "int", ["-c", "ts", "--dryRun"]),
         ("class", "int", ["-c", "cs", "--dryRun"]),
@@ -156,9 +150,8 @@ def fixtures(exe, root):
         '"(map#sep=|),string,(list#sep=:),int","(list#sep=|),(map#sep=:),string,int"\n'
         ',1,1:2|3:4,a|1:2|b|3:4,a:1|b:2\n', encoding="utf8")
     yield "nested/query", probe(exe, work, "get", "Nested")
-    run(exe, work, "-d", "bin", "json")
-    for fmt in ("bin", "json"):
-        yield "nested/" + fmt, digest((work / "Gen" / "all" / fmt / ("tbnested." + fmt)).read_bytes())
+    run(exe, work, "-d", "bin")
+    yield "nested/bin", digest((work / "Gen/all/bin/tbnested.bin").read_bytes())
     (data / "__enums__.csv").write_text(
         "##var,full_name,comment,flags,group,tags,unique,[*items,,,,*items]\n"
         "##var,,,,,,,name,alias,value,comment,tags\n,Quality,,false,,,true,COMMON,普通,1,,\n"
@@ -206,6 +199,10 @@ def main():
     with tempfile.TemporaryDirectory(prefix="luban-contract-") as tmp:
         actual = dict(fixtures(exe, Path(tmp)))
     expected = json.loads(BASE.read_text(encoding="utf8"))
+    # Only the retired file exporter cases are excluded from the read-only baseline.
+    for key in ("client/json", "docs/json", "edges/json", "inheritance/json", "nested/json",
+                "server/json", "variant/json", "encoding/0", "encoding/1", "args/-d json -x json.compact=invalid"):
+        del expected[key]
     assert actual.keys() == expected.keys(), actual.keys() ^ expected.keys()
     errors = [k for k in actual if actual[k] != expected[k]]
     for k in errors:

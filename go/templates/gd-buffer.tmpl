@@ -1,0 +1,112 @@
+# Luban Bin reader. One cursor per table, shared by nested records.
+class ByteBuf:
+    var _bytes: PackedByteArray
+    var _pos: int = 0
+    var error: String = ""
+
+    func _init(data: PackedByteArray) -> void:
+        _bytes = data
+
+    func remaining() -> int:
+        return _bytes.size() - _pos
+
+    func fail(reason: String) -> void:
+        if error.is_empty():
+            error = reason + " at byte " + str(_pos)
+
+    func _take(count: int) -> int:
+        if not error.is_empty():
+            return -1
+        if count < 0 or count > remaining():
+            fail("Truncated Luban data")
+            return -1
+        var start := _pos
+        _pos += count
+        return start
+
+    func read_byte() -> int:
+        var start := _take(1)
+        return _bytes[start] if start >= 0 else 0
+
+    func read_bool() -> bool:
+        var flag := read_byte()
+        if flag > 1:
+            fail("Invalid boolean")
+        return flag == 1
+
+    func read_float() -> float:
+        var start := _take(4)
+        return _bytes.decode_float(start) if start >= 0 else 0.0
+
+    func read_double() -> float:
+        var start := _take(8)
+        return _bytes.decode_double(start) if start >= 0 else 0.0
+
+    # Leading ones count big-endian payload bytes. Full-width escapes
+    # are FF for short, F0 for int and FF for long.
+    func _number(width: int) -> int:
+        var head := read_byte()
+        if head < 128:
+            return head
+        var count := 0
+        var mask := 128
+        while count < width and (head & mask) != 0:
+            count += 1
+            mask >>= 1
+        var value := head & (mask - 1)
+        if count == width:
+            if head != (240 if width == 4 else 255):
+                fail("Invalid integer prefix")
+                return 0
+            value = 0
+        var start := _take(count)
+        if start < 0:
+            return 0
+        for i in count:
+            value = (value << 8) | _bytes[start + i]
+        # GDScript integers are already signed 64-bit.
+        if count == width and width < 8 and value >= (1 << (8 * width - 1)):
+            value -= 1 << (8 * width)
+        return value
+
+    func read_short() -> int:
+        return _number(2)
+
+    func read_int() -> int:
+        return _number(4)
+
+    func read_long() -> int:
+        return _number(8)
+
+    func read_size() -> int:
+        var count := read_int()
+        if count < 0:
+            fail("Negative size")
+            return 0
+        return count
+
+    func read_string() -> String:
+        var length := read_size()
+        var start := _take(length)
+        if start < 0 or length == 0:
+            return ""
+        return _bytes.slice(start, start + length).get_string_from_utf8()
+
+    func read_array(read_value: Callable) -> Array:
+        var result := []
+        for i in read_size():
+            var value = read_value.call()
+            if not error.is_empty():
+                break
+            result.append(value)
+        return result
+
+    func read_map(read_key: Callable, read_value: Callable) -> Dictionary:
+        var result := {}
+        for i in read_size():
+            var key = read_key.call()
+            var value = read_value.call()
+            if not error.is_empty():
+                break
+            result[key] = value
+        return result

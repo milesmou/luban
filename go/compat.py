@@ -128,13 +128,12 @@ def compare(exes, root, options):
         both('get', table['name'])
     outputs = []
     for exe, directory in zip(exes, ['original', 'candidate']):
-        run(exe, root, '-d', 'bin', 'json', '-x', f'bin.outputDataDir={directory}/bin',
-            f'json.outputDataDir={directory}/json', *options)
+        run(exe, root, '-d', 'bin', '-x', f'bin.outputDataDir={directory}/bin', *options)
         base = root / directory
         outputs.append({p.relative_to(base): p.read_bytes() for p in base.glob('*/*')
                         if not p.name.startswith('.')})
     left, right = outputs
-    assert len(left) == 2 * len(tables)
+    assert len(left) == len(tables)
     assert left.keys() == right.keys(), (left.keys(), right.keys())
     for name in left:
         assert left[name] == right[name], (options, name, left[name][:80], right[name][:80])

@@ -27,6 +27,7 @@ def check_agent(exe):
                 report = json.loads(p.stderr)
                 assert report["errorCount"] == len(report["errors"]) > 0
                 assert report["ok"] is False and report["exitCode"] == 1
+                assert all("suggestion" not in e for e in report["errors"]), report
                 return report
             assert not p.stderr, p
             return json.loads(p.stdout)
@@ -77,7 +78,7 @@ def check_agent(exe):
         failure("info", "Item", "--limit", "1")
         failure("refs", "Item")
         failure("info", "Item", "Missing")
-        assert failure("info", "Itme")["suggestion"] == "Item"
+        assert failure("info", "Itme")["table"] == "Itme"
         write("Inventory", '##var,id,items,by_key\n##type,int,"(list#sep=|),int#ref=TbItem","(map#sep=|),string,int#ref=TbItem"\n,9,1001|1002,a|1001\n')
         refs = call("refs", "Item", "1001")
         hits = {(r["table"], r.get("id"), r["field"]) for r in refs}
@@ -89,10 +90,15 @@ def check_agent(exe):
             assert failure(option, "Item")["category"] == "cli"
         for target in ["cs-bin", "cs-dotnet-json", "typescript-bin", "typescript-json",
                        "javascript-bin", "javascript-json", "gdscript-json"]:
-            assert failure("-c", target)["suggestion"]
-        assert failure("-c", "ts", "-x", "outputCodeDr=bad")["suggestion"] == "outputCodeDir"
-        assert failure("-c", "ts", "-x", "ts.outputCodeDr=bad")["suggestion"] == "ts.outputCodeDir"
-        assert failure("--variant", "TbNotic=en")["suggestion"] == "TbNotice"
+            assert failure("-c", target)["target"] == target
+        for lang in ("cs", "ts", "js", "gd"):
+            assert failure("-c", "gd", lang + "-json")["target"] == lang + "-json"
+        assert failure("-d", "bin", "json")["expected"] == ["bin"]
+        for arg in ("json.compact=false", "json.fileExt=txt", "compact=true", "json.outputDataDir=Gen/json"):
+            assert failure("-c", "ts", "-x", arg)["category"] == "cli"
+        assert failure("-c", "ts", "-x", "outputCodeDr=bad")["option"] == "outputCodeDr"
+        assert failure("-c", "ts", "-x", "ts.outputCodeDr=bad")["option"] == "ts.outputCodeDr"
+        assert failure("--variant", "TbNotic=en")["variant"] == "TbNotic"
         assert failure("--variant", "TbNotice=eng")["expected"] == ["en"]
         assert not (root / "Gen").exists()
         call("-d", "bin")

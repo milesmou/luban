@@ -1,32 +1,36 @@
 package main
 
-import "strings"
+import (
+	"strings"
+)
 
-func (g *generator) gdRead(d *dtype, x string) string {
+func (g *generator) gdRead(d *dtype) string {
+	if d.b != nil {
+		name := flatName(d.b.name)
+		if d.b.abstract {
+			return name + ".from_bin(src)"
+		}
+		return name + ".new(src)"
+	}
 	if d.e != nil {
-		return "int(" + x + ")"
+		return "src.read_int()"
 	}
 	switch d.kind {
-	case "short", "byte", "int", "long", "datetime":
-		return "int(" + x + ")"
+	case "map":
+		return "src.read_map(func(): return " + g.gdRead(d.args[0]) + ", func(): return " + g.gdRead(d.args[1]) + ")"
+	case "array", "set", "list":
+		return "src.read_array(func(): return " + g.gdRead(d.args[0]) + ")"
+	case "datetime":
+		return "src.read_long()"
+	default:
+		return "src.read_" + d.kind + "()"
 	}
-	if d.b != nil {
-		n := flatName(d.b.name)
-		if d.b.abstract {
-			return n + ".fromJson(" + x + ")"
-		}
-		return n + ".new(" + x + ")"
-	}
-	if d.kind == "map" {
-		return x + ".reduce(func(m, pair): m[" + g.gdRead(d.args[0], "pair[0]") + "] = " + g.gdRead(d.args[1], "pair[1]") + "; return m, {})"
-	}
-	if len(d.args) > 0 {
-		return x + ".map(func(v): return " + g.gdRead(d.args[0], "v") + ")"
-	}
-	return x
 }
+
 func (g *generator) godot() {
 	g.line("@tool\nclass_name Schema\nextends RefCounted")
+	g.line("")
+	g.render("gd-buffer", nil)
 	for _, e := range g.enumerations() {
 		g.line("\nenum %s {", flatName(e.name))
 		for _, v := range e.items {
@@ -40,12 +44,13 @@ func (g *generator) godot() {
 			g.line("    extends %s", flatName(b.parent))
 		}
 		if b.abstract {
-			g.line("    static func fromJson(src):\n        match src[\"$type\"]:")
+			g.line("    static func from_bin(src):\n        match src.read_int():")
 			for _, c := range g.sortedBeans() {
 				if g.concreteSubtype(c, b) {
-					g.line("            %s: return %s.new(src)", quote(c.name), flatName(c.name))
+					g.line("            %d: return %s.new(src)", typeID(c.name), flatName(c.name))
 				}
 			}
+			g.line("        src.fail(\"Unknown subtype of %s\")", flatName(b.name))
 			g.line("        return null")
 		}
 		if b.parent == "" {
@@ -60,10 +65,9 @@ func (g *generator) godot() {
 				continue
 			}
 			g.line("    var %s", f.name)
-			x := "src.get(" + quote(f.name) + ")"
-			expr := g.gdRead(f.typ, x)
+			expr := g.gdRead(f.typ)
 			if f.typ.nullable {
-				expr += " if " + x + " != null else null"
+				expr += " if src.read_bool() else null"
 			}
 			init = append(init, "self."+f.name+" = "+expr)
 		}
@@ -79,7 +83,8 @@ func (g *generator) godot() {
 				g.line("    var _%s_data_map = {}", key)
 			}
 		}
-		g.line("    func _init(src):\n        for entry in src:\n            var row = %s.new(entry)\n            rows.append(row)", flatName(t.b.name))
+		g.line("    func _init(src):\n        for i in src.read_size():\n            var row = %s.new(src)\n            if not src.error.is_empty(): return", flatName(t.b.name))
+		g.line("            rows.append(row)")
 		switch t.mode {
 		case "map":
 			g.line("            by_key[row.%s] = row\n    func get_data_map(): return by_key\n    func get_item(key): return by_key.get(key)", t.key)

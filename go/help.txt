@@ -1,10 +1,10 @@
-Luban 1.0.0 (Go: C#, TypeScript, JavaScript, GDScript | xlsx, UTF-8 csv | bin, json)
+Luban 1.0.0 (Go: C#, TypeScript, JavaScript, GDScript | xlsx, UTF-8 csv | bin)
 Usage: Luban [list | info <tables...> | get <table> [ids...] | refs <table> <id> | schema] [options]
 
 Quick start:
   luban                       validate all tables, no files written
   luban -c ts                 generate TypeScript and Bin in Gen/all/
-  luban -c cs gd              generate both Bin and JSON
+  luban -c gd                 generate GDScript with embedded ByteBuf and Bin
 
 Input and inspection:
   --dataDir <dir>             input directory (default: ./Data if present, else .)
@@ -21,14 +21,13 @@ Input and inspection:
 
 Generation (strict validation and automatic incremental export):
   Outputs go to Gen/<target>/<code or data name>/ unless overridden.
-  Without -d, infer formats from -c. Setting only outputCodeDir keeps code-only mode.
+  Without -d, -c generates Bin automatically. Setting only outputCodeDir keeps code-only mode.
   --dryRun                    preview file changes without writing
   --dataVersion <version>     generate luban.version and version checks
-  -c, --codeTarget <names>    cs, ts, js (Bin); cs-json, ts-json, js-json, gd (JSON)
-  -d, --dataTarget <names>    bin (.bin) or json (compact .json)
+  -c, --codeTarget <names>    cs, ts, js, gd (Bin)
+  -d, --dataTarget <name>     bin (.bin)
   -x, --xargs <k=v>           extra args like -x outputCodeDir=... -x outputDataDir=...
                               -x bin.fileExt=bytes changes the binary suffix to .bytes
-                              -x json.compact=false enables indented JSON
   -v, --verbose               verbose logging
   -h, --help                  show all options
   --version                   print version

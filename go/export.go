@@ -3,8 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/json"
-	"fmt"
+
 	"maps"
 	"slices"
 	"strings"
@@ -104,101 +103,12 @@ func (p *project) binary(w *buffer, d *dtype, v any) {
 	}
 }
 
-// Match the original JSON writer's UTF-16 escapes for supplementary characters.
-func writeText(w *bytes.Buffer, s string) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	check(enc.Encode(s))
-	for _, r := range strings.TrimSuffix(buf.String(), "\n") {
-		if r > 0xffff {
-			hi, lo := utf16.EncodeRune(r)
-			fmt.Fprintf(w, "\\u%04X\\u%04X", hi, lo)
-		} else {
-			w.WriteRune(r)
-		}
-	}
-}
-func (p *project) jsonValue(w *bytes.Buffer, d *dtype, v any) {
-	if v == nil {
-		w.WriteString("null")
-		return
-	}
-	switch {
-	case d.b != nil:
-		m := v.(M)
-		b := d.b
-		w.WriteByte('{')
-		comma := false
-		if b.abstract {
-			b = p.beans[m["$type"].(string)]
-			w.WriteString("\"$type\":")
-			w.Write(encode(b.name))
-			comma = true
-		}
-		for _, f := range b.fields {
-			if m[f.name] == nil || !p.active(f.groups) {
-				continue
-			}
-			if comma {
-				w.WriteByte(',')
-			}
-			comma = true
-			w.Write(encode(f.name))
-			w.WriteByte(':')
-			p.jsonValue(w, f.typ, m[f.name])
-		}
-		w.WriteByte('}')
-	case len(d.args) > 0:
-		w.WriteByte('[')
-		for i, x := range v.([]any) {
-			if i > 0 {
-				w.WriteByte(',')
-			}
-			if len(d.args) == 1 {
-				p.jsonValue(w, d.args[0], x)
-			} else {
-				w.WriteByte('[')
-				for j, y := range x.([]any) {
-					if j > 0 {
-						w.WriteByte(',')
-					}
-					p.jsonValue(w, d.args[j], y)
-				}
-				w.WriteByte(']')
-			}
-		}
-		w.WriteByte(']')
-	default:
-		if s, ok := v.(string); ok {
-			writeText(w, s)
-		} else {
-			w.Write(encode(v))
-		}
-	}
-}
-func (p *project) data(t *table, format string, rows []M) []byte {
+func (p *project) binData(t *table) []byte {
 	d := &dtype{b: t.b}
-	w := &buffer{}
-	if format == "bin" {
-		w.size(len(rows))
-		for _, m := range rows {
-			p.binary(w, d, m)
-		}
-	} else {
-		w.WriteByte('[')
-		for i, m := range rows {
-			if i > 0 {
-				w.WriteByte(',')
-			}
-			p.jsonValue(&w.Buffer, d, m)
-		}
-		w.WriteByte(']')
-		if !p.boolean(format, "compact", true) {
-			var out bytes.Buffer
-			check(json.Indent(&out, w.Bytes(), "", "  "))
-			return out.Bytes()
-		}
+	var w buffer
+	w.size(len(t.rows))
+	for _, row := range t.rows {
+		p.binary(&w, d, row)
 	}
 	return w.Bytes()
 }

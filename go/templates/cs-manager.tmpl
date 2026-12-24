@@ -14,14 +14,14 @@ public partial class {{.Manager}}
         }
     }
 
-    private readonly System.Func<string, {{.Input}}> _loader;
+    private readonly System.Func<string, ByteBuf> _loader;
     private readonly System.Collections.Generic.Dictionary<string, CacheEntry> _cache = new System.Collections.Generic.Dictionary<string, CacheEntry>();
     private readonly System.Collections.Generic.List<string> _pending = new System.Collections.Generic.List<string>();
     private string _owner;
 
-{{if .Version}}    public {{.Manager}}(System.Func<string, {{.Input}}> loader, string version) : this(loader, false, version) { }
-    public {{.Manager}}(System.Func<string, {{.Input}}> loader, bool lazy, string version)
-{{else}}    public {{.Manager}}(System.Func<string, {{.Input}}> loader, bool lazy = false)
+{{if .Version}}    public {{.Manager}}(System.Func<string, ByteBuf> loader, string version) : this(loader, false, version) { }
+    public {{.Manager}}(System.Func<string, ByteBuf> loader, bool lazy, string version)
+{{else}}    public {{.Manager}}(System.Func<string, ByteBuf> loader, bool lazy = false)
 {{end}}    {
 {{if .Version}}        if (version != DataVersion) throw new System.InvalidOperationException("Data version mismatch, expected " + DataVersion);
 {{end}}        _loader = loader;

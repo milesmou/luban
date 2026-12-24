@@ -35,11 +35,11 @@ def generate():
     run(*base, "-c", "cs", "-d", "bin", "--dataVersion", "v1",
         "-x", "outputCodeDir=cs/versioned", "-x", "outputDataDir=cs/versionedData",
         "--topModule", "versioned")
-    run(*base, "-c", "gd", "-d", "json", "--dataVersion", "v1",
-        "-x", "outputCodeDir=gd/versioned", "-x", "outputDataDir=gd/versionedData")
     for lang in ["cs", "ts", "js", "gd"]:
-        data = "json" if lang == "gd" else "bin"
-        run(*base, "-c", lang, "-d", data, "-x", f"outputCodeDir={lang}/gen",
+        if lang == "gd":
+            run(*base, "-c", lang, "--dataVersion", "v1",
+                "-x", f"outputCodeDir={lang}/versioned", f"outputDataDir={lang}/versionedData")
+        run(*base, "-c", lang, "-d", "bin", "-x", f"outputCodeDir={lang}/gen",
             "-x", f"outputDataDir={lang}/data")
 
 
@@ -64,7 +64,8 @@ def check_defaults():
     for args in [("-c", "schema-json"), ("--codeTarget", "ts", "schema-json")]:
         failure = call(*args, status=1)
         assert not failure.stdout
-        assert json.loads(failure.stderr)["errors"][0]["code"] == "error.behaviour.not_exists"
+        error = json.loads(failure.stderr)["errors"][0]
+        assert error["code"] == "error.behaviour.not_exists" and "suggestion" not in error
         assert not gen.exists()
     call("-c", "ts")
     assert (gen / "all/ts/schema.ts").exists()
@@ -73,8 +74,8 @@ def check_defaults():
     assert stats["reused"] == 5 and stats["unchanged"] == 6 and stats["created"] == 0
     call("-t", "client", "-c", "cs", "js", "gd")
     assert {p.name for p in (gen / "client").iterdir()} == {
-        "cs", "js", "gd", "bin", "json"}
-    assert json.loads((gen / "client/json/goods.json").read_bytes())[0]["price"] == 21
+        "cs", "js", "gd", "bin"}
+    assert (gen / "client/bin/goods.bin").read_bytes() == (root / "gd/data/goods.bin").read_bytes()
     call("-t", "server", "-c", "cs", "-x", "outputCodeDir=codeonly")
     assert (root / "codeonly/Tables.cs").is_file() and not (gen / "server").exists()
     call("-t", "server", "-c", "cs", "-x", "outputCodeDir=codeonly", "outputDataDir=customData")
@@ -182,19 +183,16 @@ def check_agent():
                              "-x", "outputDataDir=unsafe"], cwd=root, capture_output=True)
     assert result.returncode == 1 and not (root / "escape.bin").exists()
     # Exercise all registered code targets together with isolated output directories.
-    targets = ["cs", "cs-json",
-               "js", "js-json", "ts",
-               "ts-json", "gd"]
-    for removed in ["schema-json", "cs-simple-json", "cs-newtonsoft-json", "cs-editor-json"]:
+    targets = ["cs", "ts", "js", "gd"]
+    for removed in ["cs-json", "ts-json", "js-json", "gd-json", "schema-json", "cs-simple-json", "cs-newtonsoft-json", "cs-editor-json"]:
         assert removed.encode() not in help_text
-        report = invoke("-c", removed, "-d", "json", "-x", "outputCodeDir=obsolete/code",
+        report = invoke("-c", removed, "-d", "bin", "-x", "outputCodeDir=obsolete/code",
                         "outputDataDir=obsolete/data", status=1)
         assert removed in json.dumps(report["errors"]), report
         assert not (root / "obsolete").exists()
     options = [f"{name}.outputCodeDir=multi/{name}" for name in targets]
-    invoke("-c", *targets, "-d", "bin", "json", "-x", *options,
-           "bin.outputDataDir=multi/bin", "json.outputDataDir=multi/json")
-    for target in [*targets, "bin", "json"]:
+    invoke("-c", *targets, "-x", *options, "bin.outputDataDir=multi/bin")
+    for target in [*targets, "bin"]:
         assert any(p.name != ".luban-manifest.json" for p in (root / "multi" / target).iterdir())
     print("Agent OK")
 
@@ -202,16 +200,13 @@ def check_agent():
 def check_data_formats():
     base = [exe, "--dataDir", "Data", "-t", "all"]
     default_bin = (root / "cs/data/goods.bin").read_bytes()
-    compact = (root / "gd/data/goods.json").read_text(encoding="utf-8-sig")
-    assert compact == '[{"id":1,"price":21}]', compact
+    for target in ("ts", "js", "gd"):
+        assert (root / target / "data/goods.bin").read_bytes() == default_bin
     for suffix in ("bytes", ".bytes", "dat"):
         run(*base, "-d", "bin", "-x", f"bin.fileExt={suffix}", "-x", "outputDataDir=custom")
         output = root / "custom" / ("goods." + suffix.lstrip("."))
         assert output.read_bytes() == default_bin
-    run(*base, "-d", "json", "-x", "json.compact=false", "-x", "outputDataDir=pretty")
-    pretty = (root / "pretty/goods.json").read_text(encoding="utf-8-sig")
-    assert "\n" in pretty and json.loads(pretty) == json.loads(compact)
-    for target in ("bin-offset", "json2", "json-convert"):
+    for target in ("json", "bin-offset", "json2", "json-convert"):
         result = subprocess.run([*base, "-d", target, "-x", "outputDataDir=removed"], cwd=root, capture_output=True)
         assert result.returncode == 1 and target in result.stderr.decode("utf-8"), result
 
@@ -227,7 +222,7 @@ def check_diagnostics():
                             cwd=root, capture_output=True)
     assert result.returncode == 1 and not (root / "bad").exists()
     assert report["ok"] is False and report["errors"][0]["category"] == "validation", report
-    for args in [[], ["-c", "cs"], ["-d", "json"], ["get", "TbInvalid"],
+    for args in [[], ["-c", "cs"], ["-d", "bin"], ["get", "TbInvalid"],
                  ["-c", "cs", "-x", "outputCodeDir=codeonly"]]:
         result = subprocess.run([exe, *args], cwd=root / "Invalid", capture_output=True)
         assert result.returncode == 1 and not (root / "Invalid/Gen").exists(), result
@@ -356,11 +351,12 @@ def scripts():
                                "##type,int,int,int\n,1,2,200\n")
     base = [exe, "--dataDir", "Reader", "-t", "all"]
     run(*base)
+    run(*base, "-c", "gd", "-x", "outputCodeDir=gd/probe", "outputDataDir=gd/probeData")
     for lang in ("ts", "js"):
         run(*base, "-c", lang, "-d", "bin", "-x", f"outputCodeDir={lang}/probe",
             "-x", f"outputDataDir={lang}/probeData")
-        run(exe, "--dataDir", "Data", "-c", lang + "-json", "-d", "json", "--dataVersion", "v1",
-            "-x", f"outputCodeDir={lang}/json", "-x", f"outputDataDir={lang}/jsonData")
+        run(exe, "--dataDir", "Data", "-c", lang, "-d", "bin", "--dataVersion", "v1",
+            "-x", f"outputCodeDir={lang}/versioned", "-x", f"outputDataDir={lang}/versionedData")
     write("ts/readonly.ts", """
 import { TbItem } from "./gen/schema"
 import { TbScore } from "./probe/schema"
@@ -374,7 +370,7 @@ export function checkTypes(table: TbItem, scores: TbScore) {
 }
 """)
     run(shutil.which("tsc.cmd") or "tsc", "--strict", "--target", "ES2017", "--lib", "ES2017",
-        "--module", "commonjs", "ts/readonly.ts", "ts/probe/schema.ts", "ts/json/schema.ts")
+        "--module", "commonjs", "ts/readonly.ts", "ts/probe/schema.ts", "ts/versioned/schema.ts")
     write("js/package.json", '{"type":"module"}')
     write("test.mjs", """
 import assert from 'node:assert/strict';
@@ -449,17 +445,16 @@ for (const lang of ['js', 'ts']) {
     t.loadAll();
     t.loadAll();
     assert.equal(reads, 5);
-    const json = await import('./' + lang + '/json/schema.js');
-    assert.throws(() => json.Tables.createAsync(async () => [], 'wrong'), /version/);
-    for (const isBin of [true, false]) {
+    const versioned = await import('./' + lang + '/versioned/schema.js');
+    assert.throws(() => versioned.Tables.createAsync(async () => {}, 'wrong'), /version/);
+    for (const api of [{Tables, ByteBuf}, versioned]) {
         let calls = 0, broken = true;
         const readAsync = async file => {
             ++calls;
             if (broken && file === 'goods') throw new Error('offline');
-            return isBin ? new ByteBuf(fs.readFileSync(lang + '/data/' + file + '.bin'))
-                : JSON.parse(fs.readFileSync(lang + '/jsonData/' + file + '.json', 'utf8'));
+            return new api.ByteBuf(fs.readFileSync(lang + '/data/' + file + '.bin'));
         };
-        const a = isBin ? Tables.createAsync(readAsync) : json.Tables.createAsync(readAsync, 'v1');
+        const a = api.Tables.createAsync(readAsync, api === versioned ? 'v1' : undefined);
         await assert.rejects(a.loadAsync('TbOrder'), /offline/);
         assert(!a.isLoaded('TbShop'));
         broken = false;
@@ -481,18 +476,19 @@ for (const lang of ['js', 'ts']) {
 }
 """)
     run("node", "test.mjs")
+    return values
 
 
-def godot():
+def godot(values):
     write("project.godot", "config_version=5\n")
-    write("test.gd", """
+    script = """
 extends SceneTree
 const Tables = preload("res://gd/gen/schema.gd").CfgTables
 var reads := 0
 
 func read(file):
     reads += 1
-    return JSON.parse_string(FileAccess.get_file_as_string("res://gd/data/%s.json" % file))
+    return FileAccess.get_file_as_bytes("res://gd/data/%s.bin" % file)
 
 func _initialize():
     var versioned = preload("res://gd/versioned/schema.gd").CfgTables
@@ -510,12 +506,28 @@ func _initialize():
     t.unload_all()
     t.load_all()
     assert(reads == 7)
+    var probe = preload("res://gd/probe/schema.gd").CfgTables.new(func(f): return FileAccess.get_file_as_bytes("res://gd/probeData/%s.bin" % f))
+    var values = @VALUES@
+    for i in values.size():
+        var row = probe.tbProbe.get_item(i + 1)
+        assert(row.small == [127, 128, 16383, 16384, -32768, 32767][i % 6])
+        assert(row.wide == values[i])
+        assert(row.num == (values[i] if values[i] >= -2147483648 and values[i] <= 2147483647 else -1))
+        assert(row.flag and row.octet == 255 and row.ratio == -1.25 and row.cost == 3.125)
+        assert(row.title == ("Aé中文🌙".repeat(20) if i else "") and row.items == [1,128,-2])
+    var bytes = read("goods")
+    var attempts = [bytes.slice(0, bytes.size()-1), bytes + PackedByteArray([0]), bytes]
+    var retry = Tables.new(func(_f): return attempts.pop_front(), true)
+    assert(retry.tbItem == null and not retry.is_loaded("TbItem"))
+    assert(retry.tbItem == null and not retry.is_loaded("TbItem"))
+    assert(retry.tbItem.get_item(1).price == 21)
     print("GDScript OK")
     quit()
-""")
-    result = subprocess.run([os.environ.get("GODOT", "godot"), "--headless", "--script", "test.gd"],
-                            cwd=root, timeout=20, stdout=subprocess.PIPE, check=True)
-    assert b"GDScript OK" in result.stdout
+""".replace("@VALUES@", json.dumps(values))
+    write("test.gd", script)
+    result = subprocess.run([os.environ.get("GODOT", "godot"), "--headless", "--quit-after", "2", "--script", "test.gd"],
+                            cwd=root, timeout=20, capture_output=True, check=True)
+    assert b"GDScript OK" in result.stdout and b"SCRIPT ERROR" not in result.stderr, result.stderr
     print("GDScript OK")
 
 
@@ -528,5 +540,5 @@ with tempfile.TemporaryDirectory(prefix="luban-lazy-") as folder:
     check_diagnostics()
     check_positions()
     csharp()
-    scripts()
-    godot()
+    values = scripts()
+    godot(values)

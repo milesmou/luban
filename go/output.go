@@ -77,11 +77,7 @@ func validateOutput(dir, name, target string) {
 	absolute(filepath.Dir(filepath.Join(dir, name)))
 }
 func (p *project) textOutput(target string, b []byte) []byte {
-	family := "code"
-	if target == "json" {
-		family = "data"
-	}
-	ending := strings.ToLower(p.x(family, "lineEnding", ""))
+	ending := strings.ToLower(p.x("code", "lineEnding", ""))
 	if ending == "" {
 		ending = "lf"
 		if runtime.GOOS == "windows" {
@@ -181,9 +177,8 @@ func (p *project) generate(stats M) {
 		selected[name] = true
 	}
 	stats["tables"] = len(p.tables)
-	var signature string
 	for _, target := range slices.Concat(p.opt["codeTarget"], p.opt["dataTarget"]) {
-		data := target == "bin" || target == "json"
+		data := target == "bin"
 		if data && skip(p.x("", "dataExporter", "default"), "default", "dataExporter") || skip(p.x(target, "outputSaver", "local"), "local", "outputSaver") {
 			continue
 		}
@@ -226,9 +221,7 @@ func (p *project) generate(stats M) {
 			if ver := p.opt.val("dataVersion", ""); ver != "" {
 				files["luban.version"] = []byte(ver)
 			}
-			if signature == "" {
-				signature = hash(encode([]any{"go2", p.describe(), p.extra, p.variants, p.groups}))
-			}
+			signature := hash(encode([]any{"go2", p.describe(), p.extra, p.variants, p.groups}))
 			names := map[string]bool{"luban.version": true}
 			for _, t := range p.visible() {
 				if len(selected) > 0 && !selected[t.name] {
@@ -249,18 +242,13 @@ func (p *project) generate(stats M) {
 						continue
 					}
 				}
-				files[name] = p.data(t, target, t.rows)
-				if target == "json" {
-					files[name] = p.textOutput(target, files[name])
-				}
+				files[name] = p.binData(t)
 			}
 		} else {
 			files = p.code(target)
-		}
-		if !data {
 			for original, b := range files {
 				name := original
-				if target != "cs" && target != "cs-json" {
+				if target != "cs" {
 					name = strings.ReplaceAll(p.x(target, "outputFile", original), "\\", "/")
 				}
 				if name != original {

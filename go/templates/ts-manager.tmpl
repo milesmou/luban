@@ -1,12 +1,12 @@
-type {{.Loader}} = (file: string) => {{.Input}}
+type ByteBufLoader = (file: string) => ByteBuf
 
 export class {{.Manager}} {
 {{if .Version}}    static get dataVersion() { return {{.Version}}; }
-{{end}}    private _asyncLoader?: (file: string) => Promise<{{.Input}}>
-    private readonly _requests = new Map<string, Promise<{{.Input}}>>()
-    private readonly _ready = new Map<string, {{.Input}}>()
+{{end}}    private _asyncLoader?: (file: string) => Promise<ByteBuf>
+    private readonly _requests = new Map<string, Promise<ByteBuf>>()
+    private readonly _ready = new Map<string, ByteBuf>()
     private readonly _batches = new Set<Set<string>>()
-    private readonly _loader: {{.Loader}}
+    private readonly _loader: ByteBufLoader
     private readonly _cache = new Map<string, { table: { resolve(tables: {{.Manager}}): void }, users: Set<string> }>()
     private readonly _pending: string[] = []
     private _owner: string | undefined
@@ -14,13 +14,13 @@ export class {{.Manager}} {
 {{end}}    static getTableNames(): string[] {
         return [{{.Files}}];
     }
-    constructor(loader: {{.Loader}}, lazy = false{{if .Version}}, version: string{{end}}) {
+    constructor(loader: ByteBufLoader, lazy = false{{if .Version}}, version: string{{end}}) {
         this._loader = loader;
 {{if .Version}}        if (version !== {{.Manager}}.dataVersion) throw new Error('Data version mismatch, expected ' + {{.Manager}}.dataVersion);
 {{end}}        if (!lazy) this.loadAll();
     }
 
-    static createAsync(loader: (file: string) => Promise<{{.Input}}>{{if .Version}}, version: string{{end}}) {
+    static createAsync(loader: (file: string) => Promise<ByteBuf>{{if .Version}}, version: string{{end}}) {
         const tables = new {{.Manager}}(() => { throw new Error('Use loadAsync before accessing this table'); }, true{{if .Version}}, version{{end}});
         tables._asyncLoader = loader;
         return tables;
@@ -50,7 +50,7 @@ export class {{.Manager}} {
                 return request;
             }));
             if (!this._batches.has(keys)) throw new Error('Table load cancelled');
-            // A concurrent batch may already have consumed a shared {{.Input}}.
+            // A concurrent batch may already have consumed a shared ByteBuf.
             missing.forEach((key, i) => {
                 if (!this.isLoaded(key)) this._ready.set(key, values[i]);
                 this._requests.delete(key);

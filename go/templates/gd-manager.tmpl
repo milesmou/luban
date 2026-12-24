@@ -18,13 +18,27 @@ class {{.Manager}}:
     func load_table(table_name: String):
         if _cache.has(table_name):
             return _cache[table_name]
+        var table_type
+        var file: String
         match table_name:
 {{range .Tables}}            "{{.Name}}":
-                _cache[table_name] = {{.Type}}.new(_loader.call({{.File}}))
+                table_type = {{.Type}}
+                file = {{.File}}
 {{end}}            _:
                 push_error("Unknown table: " + table_name)
                 return null
-        return _cache[table_name]
+        var data = _loader.call(file)
+        if data is PackedByteArray:
+            data = ByteBuf.new(data)
+        if not data is ByteBuf:
+            push_error("Expected PackedByteArray or ByteBuf for " + table_name)
+            return null
+        var table = table_type.new(data)
+        if not data.error.is_empty() or data.remaining() != 0:
+            push_error("Cannot read " + table_name + ": " + (data.error if not data.error.is_empty() else "trailing bytes"))
+            return null
+        _cache[table_name] = table
+        return table
 
     func unload(table_name: String) -> bool:
         return _cache.erase(table_name)

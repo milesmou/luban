@@ -42,7 +42,7 @@ export class {{.Manager}} {
                 return request;
             }));
             if (!this._batches.has(keys)) throw new Error('Table load cancelled');
-            // A concurrent batch may already have consumed a shared {{.Input}}.
+            // A concurrent batch may already have consumed a shared ByteBuf.
             missing.forEach((key, i) => {
                 if (!this.isLoaded(key)) this._ready.set(key, values[i]);
                 this._requests.delete(key);

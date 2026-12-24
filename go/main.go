@@ -222,33 +222,27 @@ func parse(args []string) *project {
 		p.groups = []string{g}
 	}
 	p.checkGroups(p.groups)
-	var codes, data []string
-	infer := o["dataTarget"] == nil
-	codeOnly := true
+	var codes []string
+	exportBin := false
 	for _, k := range o["codeTarget"] {
-		format, ok := codeFormats[k]
-		if !ok {
+		if !slices.Contains(codeTargets, k) {
 			unknownTarget(k, true)
 		}
 		codes = unique(codes, k)
-		if infer {
-			if p.x(k, "outputCodeDir", "") == "" || p.x(format, "outputDataDir", "") != "" {
-				codeOnly = false
-			}
-			data = unique(data, format)
+		if p.x(k, "outputCodeDir", "") == "" || p.x("bin", "outputDataDir", "") != "" {
+			exportBin = true
 		}
-	}
-	if infer && codeOnly {
-		data = nil
 	}
 	for _, k := range o["dataTarget"] {
-		if k != "json" && k != "bin" {
+		if k != "bin" {
 			unknownTarget(k, false)
 		}
-		data = unique(data, k)
+		exportBin = true
 	}
 	o["codeTarget"] = codes
-	o["dataTarget"] = data
+	if exportBin {
+		o["dataTarget"] = []string{"bin"}
+	}
 	return p
 }
 func (p *project) checkGroups(groups []string) {

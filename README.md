@@ -6,7 +6,7 @@ Luban 是主要面向 AI Agent 和自动化流程的单文件游戏配置工具�
 
 [构建说明](./go/README.md) · [兼容性审计](./tests/compatibility.md) · [回归测试](./tests/README.md)
 
-[Agent 操作规范](AGENTS.md) · [命令与迁移指南](docs/Agent使用说明文档.md) · [数据表配置手册](docs/数据表配置说明文档.md)
+[Agent 操作规范](AGENTS.md) · [命令使用指南](docs/Agent使用说明文档.md) · [数据表配置手册](docs/数据表配置说明文档.md)
 
 ## Agent 从哪里开始
 
@@ -40,12 +40,11 @@ luban -t client -c ts
 | 输入或目标 | 支持内容 |
 | --- | --- |
 | 数据源 | UTF-8 CSV、Excel XLSX，每个有效工作表独立成表 |
-| Bin | `cs`、`ts`、`js`。JS 和 TS 内置 ByteBuf，无需 DOM 或 TextDecoder |
-| JSON | `cs-json`、`ts-json`、`js-json`、`gd` |
-| 数据导出 | `-d bin` 或 `-d json`。指定代码目标时自动推断 |
+| Bin | `cs`、`ts`、`js`、`gd`。GDScript、JS 和 TS 内置 ByteBuf，无需 DOM 或 TextDecoder |
+| 数据导出 | 仅 `-d bin`。多个代码目标共用一份二进制数据 |
 | 运行时 | 全量加载、懒加载、卸载、版本校验，JS 和 TS 支持异步加载 |
 
-旧脚本需将生成目标和默认代码目录改为短名，查询改用子命令。详见[迁移表](docs/Agent使用说明文档.md#5-旧脚本迁移)。
+查看数据用 `luban get Item 1001`，查询和诊断仍返回 JSON。
 
 ## 从源码构建
 
@@ -56,7 +55,7 @@ python -X utf8 scripts/package.py
 ./go/bin/luban.exe --help
 ```
 
-两个平台的程序和合并压缩包 `luban.zip` 均写入 `go/bin/`。首次从旧版迁移时建议先运行 `--dryRun`，检查输出路径与增量清单。工具源码和模板位于 [go/](go/README.md)。构建工具无需 .NET。生成的 C# 代码由下游项目编译，相关运行时文件和验证方式见[测试说明](tests/README.md)。
+两个平台的程序和合并压缩包 `luban.zip` 均写入 `go/bin/`。首次生成时建议先运行 `--dryRun`，检查输出路径与增量清单。工具源码和模板位于 [go/](go/README.md)。构建工具无需 .NET。生成的 C# 代码由下游项目编译，相关运行时文件和验证方式见[测试说明](tests/README.md)。
 
 ## GitHub Actions 发布
 

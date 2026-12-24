@@ -15,8 +15,8 @@ var templates = template.Must(template.ParseFS(sources, "templates/*.tmpl"))
 
 type generator struct {
 	*project
-	lang, input, loader string
-	bin, ts             bool
+	lang string
+	ts   bool
 	strings.Builder
 }
 
@@ -60,18 +60,10 @@ func (g *generator) managerCode() {
 	if g.lang == "gd" {
 		name = pas(strings.ReplaceAll(g.module, ".", "_")) + name
 	}
-	g.render(g.lang+"-manager", M{"Tables": tables, "Manager": name, "Loader": g.loader, "Input": g.input, "Version": version, "Files": strings.Join(files, ", ")})
+	g.render(g.lang+"-manager", M{"Tables": tables, "Manager": name, "Version": version, "Files": strings.Join(files, ", ")})
 }
-func (p *project) code(target string) map[string][]byte {
-	lang := strings.TrimSuffix(target, "-json")
-	g := &generator{project: p, lang: lang, bin: codeFormats[target] == "bin", ts: lang == "ts"}
-	if g.bin {
-		g.input = "ByteBuf"
-		g.loader = "ByteBufLoader"
-	} else {
-		g.input = "any"
-		g.loader = "JsonLoader"
-	}
+func (p *project) code(lang string) map[string][]byte {
+	g := &generator{project: p, lang: lang, ts: lang == "ts"}
 	seen := map[string]bool{}
 	for _, t := range p.visible() {
 		name := short(t.name)
@@ -151,55 +143,33 @@ func (g *generator) jsType(d *dtype) string {
 	}
 	return s
 }
-func (g *generator) jsRead(d *dtype, x string) string {
+func (g *generator) jsRead(d *dtype) string {
 	if d.nullable {
 		a := *d
 		a.nullable = false
-		cond := x + " != null"
-		if g.bin {
-			cond = x + ".readBool()"
-		}
-		return "(" + cond + " ? " + g.jsRead(&a, x) + " : undefined)"
+		return "(src.readBool() ? " + g.jsRead(&a) + " : undefined)"
 	}
 	if d.b != nil {
 		n := g.jsName(d.b.name)
 		if d.b.abstract {
-			return n + ".constructorFrom(" + x + ")"
+			return n + ".constructorFrom(src)"
 		}
-		return "new " + n + "(" + x + ")"
+		return "new " + n + "(src)"
 	}
 	if len(d.args) > 0 {
-		source := x
-		arg := "v" + g.ann("any")
-		value := "v"
-		if g.bin {
-			source = "Array.from({length: " + x + ".readSize()})"
-			arg = ""
-			value = x
-		}
+		source := "Array.from({length: src.readSize()})"
 		if d.kind == "map" {
-			k, v := value, value
-			if !g.bin {
-				k += "[0]"
-				v += "[1]"
-			}
-			pair := "[" + g.jsRead(d.args[0], k) + "," + g.jsRead(d.args[1], v) + "]"
+			pair := "[" + g.jsRead(d.args[0]) + "," + g.jsRead(d.args[1]) + "]"
 			if g.ts {
 				pair += " as [" + g.jsType(d.args[0]) + "," + g.jsType(d.args[1]) + "]"
 			}
-			return "new Map(" + source + ".map((" + arg + ") => " + pair + "))"
+			return "new Map(" + source + ".map(() => " + pair + "))"
 		}
-		expr := source + ".map((" + arg + ") => " + g.jsRead(d.args[0], value) + ")"
-		if d.kind == "set" && !g.bin {
-			return x
-		}
+		expr := source + ".map(() => " + g.jsRead(d.args[0]) + ")"
 		if d.kind == "set" {
 			return "new Set(" + expr + ")"
 		}
 		return expr
-	}
-	if !g.bin {
-		return x
 	}
 	kind := pas(d.kind)
 	if d.e != nil {
@@ -208,12 +178,10 @@ func (g *generator) jsRead(d *dtype, x string) string {
 	if d.kind == "long" || d.kind == "datetime" {
 		kind = "LongAsNumber"
 	}
-	return x + ".read" + kind + "()"
+	return "src.read" + kind + "()"
 }
 func (g *generator) script() {
-	if g.bin {
-		g.render(g.lang+"-buffer", nil)
-	}
+	g.render(g.lang+"-buffer", nil)
 	if g.ts {
 		g.render("ts-map", nil)
 	}
@@ -243,17 +211,10 @@ func (g *generator) script() {
 		}
 		g.line("export %sclass %s%s {", mod, name, parent)
 		if b.abstract {
-			key := "src.$type"
-			if g.bin {
-				key = "src.readInt()"
-			}
-			g.line("  static constructorFrom(src%s)%s { switch (%s) {", g.ann(g.input), g.ann(name), key)
+			g.line("  static constructorFrom(src%s)%s { switch (src.readInt()) {", g.ann("ByteBuf"), g.ann(name))
 			for _, c := range g.sortedBeans() {
 				if g.concreteSubtype(c, b) {
-					var id any = quote(c.name)
-					if g.bin {
-						id = typeID(c.name)
-					}
+					id := typeID(c.name)
 					g.line("    case %v: return new %s(src)", id, g.jsName(c.name))
 				}
 			}
@@ -273,14 +234,7 @@ func (g *generator) script() {
 			if g.ts {
 				g.line("  readonly %s: %s", n, g.jsType(d))
 			}
-			x := "src"
-			if !g.bin {
-				x += "[" + quote(f.name) + "]"
-				if !d.nullable {
-					init = append(init, "if ("+x+" === undefined) throw new Error("+quote("Missing "+b.name+"."+f.name)+")")
-				}
-			}
-			init = append(init, "this."+n+" = "+g.jsRead(d, x))
+			init = append(init, "this."+n+" = "+g.jsRead(d))
 			if t := d.target; t != nil && t.mode == "map" && len(d.args) == 0 {
 				if g.ts {
 					g.line("  %s_ref: %s | undefined", n, g.jsName(t.b.name))
@@ -307,7 +261,7 @@ func (g *generator) script() {
 				}
 			}
 		}
-		g.line("  constructor(src%s) {\n    %s\n  }", g.ann(g.input), strings.Join(init, "\n    "))
+		g.line("  constructor(src%s) {\n    %s\n  }", g.ann("ByteBuf"), strings.Join(init, "\n    "))
 		g.line("  resolve(tables%s) {\n    %s\n  }\n}", g.ann(g.manager), strings.Join(resolve, "\n    "))
 		end()
 	}
@@ -325,11 +279,7 @@ func (g *generator) jsTable(t *table) {
 		g.line("  private readonly rows: ReadonlyArray<%s>", bean)
 	}
 	var init, methods []string
-	if g.bin {
-		init = append(init, "this.rows = Object.freeze(Array.from({length: src.readSize()}, () => new "+bean+"(src)))")
-	} else {
-		init = append(init, "this.rows = Object.freeze(src.map((v"+g.ann("any")+") => new "+bean+"(v)))")
-	}
+	init = append(init, "this.rows = Object.freeze(Array.from({length: src.readSize()}, () => new "+bean+"(src)))")
 	if t.mode == "one" {
 		init = append(init, "if (this.rows.length !== 1) throw new Error('Expected one row')")
 		g.line("  getData() { return this.rows[0] }")
@@ -383,7 +333,7 @@ func (g *generator) jsTable(t *table) {
 			g.line("  getDataMap() { return %s }", expr)
 		}
 	}
-	g.line("  constructor(src%s) {\n    %s\n  }\n%s", g.ann(g.input), strings.Join(init, "\n    "), strings.Join(methods, "\n"))
+	g.line("  constructor(src%s) {\n    %s\n  }\n%s", g.ann("ByteBuf"), strings.Join(init, "\n    "), strings.Join(methods, "\n"))
 	g.line("  resolve(tables%s) { for (const row of this.rows) row.resolve(tables) }\n}", g.ann(g.manager))
 }
 
@@ -397,6 +347,9 @@ var keywords = map[string]string{
 
 func (g *generator) checkNames() {
 	check := func(n, prefix string) {
+		if g.lang == "gd" && (prefix == "" || prefix == "bean_" || prefix == "enum_") && flatName(n) == "ByteBuf" {
+			coded("codegen", "error.codegen."+prefix+"preserved_keyword", n+" conflicts with embedded ByteBuf")
+		}
 		parts := strings.Split(n, ".")
 		for i, part := range parts {
 			if strings.Contains(keywords[g.lang], " "+part+" ") {

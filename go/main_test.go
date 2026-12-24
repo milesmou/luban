@@ -61,7 +61,7 @@ func TestLimits(t *testing.T) {
 }
 func TestPreflight(t *testing.T) {
 	fixture(t, "##var,id\n##type,int\n,1")
-	reject(t, "output", "-d", "bin", "json", "-x", "bin.outputDataDir=out", "json.outputDataDir=out/nested")
+	reject(t, "output", "-c", "gd", "-x", "bin.outputDataDir=out", "gd.outputCodeDir=out/nested")
 	if _, err := os.Stat("out"); !os.IsNotExist(err) {
 		t.Fatal("partial output")
 	}
@@ -107,20 +107,55 @@ func TestFixedOffset(t *testing.T) {
 	want := time.Date(1990, 7, 1, 0, 0, 0, 0, time.UTC).Unix()
 	for _, tz := range []string{"UTC", "America/New_York"} {
 		t.Setenv("TZ", tz)
-		parse([]string{"-d", "bin", "json"}).run()
-		data, err := os.ReadFile("Gen/all/json/tbitem.json")
-		check(err)
-		if string(data) != fmt.Sprintf("[{\"id\":1,\"at\":%d},{\"id\":2,\"at\":1767196800}]", want) {
-			t.Fatalf("unexpected dates %s", data)
-		}
+		parse([]string{"-d", "bin"}).run()
 		var buf buffer
 		for _, n := range []int64{2, 1, want, 2, 1767196800} {
 			buf.number(n, 8)
 		}
-		data, err = os.ReadFile("Gen/all/bin/tbitem.bin")
+		data, err := os.ReadFile("Gen/all/bin/tbitem.bin")
 		check(err)
 		if string(data) != buf.String() {
 			t.Fatalf("unexpected binary dates %x", data)
 		}
 	}
+}
+
+func TestBinTargets(t *testing.T) {
+	fixture(t, "##var,id\n##type,int\n,128\n")
+	parse([]string{"-c", "cs", "ts", "js", "gd"}).run()
+	for _, name := range []string{"cs/Tables.cs", "ts/schema.ts", "js/schema.js", "gd/schema.gd"} {
+		b, err := os.ReadFile("Gen/all/" + name)
+		check(err)
+		if !strings.Contains(string(b), "ByteBuf") || strings.Contains(string(b), "JsonElement") {
+			t.Fatal(name)
+		}
+	}
+	b, err := os.ReadFile("Gen/all/bin/tbitem.bin")
+	check(err)
+	if string(b) != "\x01\x80\x80" {
+		t.Fatalf("unexpected Bin payload %x", b)
+	}
+	if _, err := os.Stat("Gen/all/json"); !os.IsNotExist(err) {
+		t.Fatal("unexpected JSON output")
+	}
+}
+
+func TestRemovedJSONTargets(t *testing.T) {
+	fixture(t, "##var,id\n##type,int\n,1\n")
+	for _, lang := range codeTargets {
+		reject(t, "other", "-c", "cs", lang+"-json")
+	}
+	reject(t, "other", "-d", "bin", "json")
+	for _, arg := range []string{"json.outputDataDir=Gen/json", "json.compact=false", "compact=false", "json.fileExt=txt", "json.fileEncoding=utf8", "data.lineEnding=lf", "gd-json.outputCodeDir=Gen/gd"} {
+		reject(t, "cli", "-c", "gd", "-x", arg)
+	}
+	if _, err := os.Stat("Gen"); !os.IsNotExist(err) {
+		t.Fatal("invalid options wrote files")
+	}
+}
+
+func TestGodotByteBufConflict(t *testing.T) {
+	fixture(t, "##var,id\n##type,int\n,1\n")
+	check(os.Rename("Data/#Item.csv", "Data/#ByteBuf.csv"))
+	reject(t, "codegen", "-c", "gd")
 }

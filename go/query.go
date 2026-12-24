@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf16"
 )
 
 // Include only definitions reachable from the requested record type.
@@ -139,7 +141,17 @@ func (p *project) query(t *table) any {
 	if p.limit >= 0 && p.limit < len(rows) {
 		rows = rows[:p.limit]
 	}
-	return json.RawMessage(p.data(t, "json", rows))
+	var w bytes.Buffer
+	w.WriteByte('[')
+	d := &dtype{b: t.b}
+	for i, row := range rows {
+		if i > 0 {
+			w.WriteByte(',')
+		}
+		p.queryValue(&w, d, row)
+	}
+	w.WriteByte(']')
+	return json.RawMessage(w.Bytes())
 }
 
 func (p *project) references(target *table, sources []*table, id string) []M {
@@ -204,4 +216,78 @@ func (p *project) references(target *table, sources []*table, id string) []M {
 		}
 	}
 	return hits
+}
+
+// Match the original JSON writer's UTF-16 escapes for supplementary characters.
+func writeText(w *bytes.Buffer, s string) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	check(enc.Encode(s))
+	for _, r := range strings.TrimSuffix(buf.String(), "\n") {
+		if r > 0xffff {
+			hi, lo := utf16.EncodeRune(r)
+			fmt.Fprintf(w, "\\u%04X\\u%04X", hi, lo)
+		} else {
+			w.WriteRune(r)
+		}
+	}
+}
+func (p *project) queryValue(w *bytes.Buffer, d *dtype, v any) {
+	if v == nil {
+		w.WriteString("null")
+		return
+	}
+	switch {
+	case d.b != nil:
+		m := v.(M)
+		b := d.b
+		w.WriteByte('{')
+		comma := false
+		if b.abstract {
+			b = p.beans[m["$type"].(string)]
+			w.WriteString("\"$type\":")
+			w.Write(encode(b.name))
+			comma = true
+		}
+		for _, f := range b.fields {
+			if m[f.name] == nil || !p.active(f.groups) {
+				continue
+			}
+			if comma {
+				w.WriteByte(',')
+			}
+			comma = true
+			w.Write(encode(f.name))
+			w.WriteByte(':')
+			p.queryValue(w, f.typ, m[f.name])
+		}
+		w.WriteByte('}')
+	case len(d.args) > 0:
+		w.WriteByte('[')
+		for i, x := range v.([]any) {
+			if i > 0 {
+				w.WriteByte(',')
+			}
+			if len(d.args) == 1 {
+				p.queryValue(w, d.args[0], x)
+			} else {
+				w.WriteByte('[')
+				for j, y := range x.([]any) {
+					if j > 0 {
+						w.WriteByte(',')
+					}
+					p.queryValue(w, d.args[j], y)
+				}
+				w.WriteByte(']')
+			}
+		}
+		w.WriteByte(']')
+	default:
+		if s, ok := v.(string); ok {
+			writeText(w, s)
+		} else {
+			w.Write(encode(v))
+		}
+	}
 }
