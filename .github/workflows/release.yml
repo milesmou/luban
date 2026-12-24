@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   compile:
-    name: Build & verify platform npm packages
+    name: Build release archive and npm packages
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: '0'
@@ -34,6 +34,8 @@ jobs:
           go mod verify
           go vet ./...
           go test ./...
+      - name: Cross-compile and verify shared release archive
+        run: python3 -X utf8 scripts/package.py
       - name: Cross-compile and package npm targets
         env:
           TAG: ${{ inputs.release_tag || github.ref_name }}
@@ -46,6 +48,12 @@ jobs:
           fi
           python3 -X utf8 scripts/package_npm.py --version "$VERSION"
           ./go/bin/npm/luban-linux-x64/bin/luban --version
+      - uses: actions/upload-artifact@v6
+        with:
+          name: luban
+          path: go/bin/luban.zip
+          if-no-files-found: error
+          compression-level: 0
       - uses: actions/upload-artifact@v6
         with:
           name: luban-npm
@@ -63,37 +71,42 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
-          name: luban-npm
-          path: dist
+          name: luban
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Test the packaged Windows executable
         run: |
-          ./dist/luban-win32-x64/bin/luban.exe --help
+          Expand-Archive -LiteralPath luban.zip -DestinationPath dist
+          ./dist/luban.exe --help
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./dist/luban-win32-x64/bin/luban.exe --version
+          ./dist/luban.exe --version
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m pip install openpyxl==3.1.5
-          python -B -X utf8 go/regression.py dist/luban-win32-x64/bin/luban.exe
+          python -B -X utf8 go/regression.py dist/luban.exe
 
   release:
-    name: Create source-only GitHub Release
+    name: Publish GitHub Release
     needs: windows
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || startsWith(inputs.release_tag, 'v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Create GitHub Release (source archives only)
+      - uses: actions/download-artifact@v7
+        with:
+          name: luban
+      - name: Publish shared Windows and macOS package
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber luban.zip
+          else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --verify-tag --generate-notes --title "Luban $TAG"
+              --verify-tag --generate-notes --title "Luban $TAG" luban.zip
           fi
 
   publish-npm:

@@ -15,7 +15,7 @@ Luban 是面向 AI Agent 与自动化流程的单文件游戏配置工具，基�
 npm install -D @milesmou/luban
 ```
 
-> 如需在 CI 或本机指定自定义可执行文件，可设置环境变量 `LUBAN_BIN`。GitHub Releases 仅提供源码归档，预编译二进制统一通过 npm 分发。
+> 如需在 CI 或本机指定自定义可执行文件，可设置环境变量 `LUBAN_BIN`。除 npm 外，GitHub Releases 也会随版本附带包含 Windows x64、macOS arm64 可执行文件及两份中文手册的 `luban.zip`。
 
 ## 快速上手
 

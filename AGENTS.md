@@ -42,8 +42,8 @@ Luban 的主要使用者是 AI Agent。设计命令、诊断、文档和测试�
 
 ## GitHub Actions 发布规范
 
-- **Release Go**（`.github/workflows/release.yml`）在 Linux 上运行 `go mod verify` / `go vet` / `go test` 并交叉编译 5 个平台 npm 包，随后在 Windows 上执行 `go/regression.py` 回归测试。
+- **Release Go**（`.github/workflows/release.yml`）在 Linux 上运行 `go mod verify` / `go vet` / `go test`，交叉编译 `luban.zip`（Windows x64 + macOS arm64 + 两份中文文档）与 5 个平台 npm 包，随后仅在 Windows 上执行 `go/regression.py` 回归测试（macOS 程序不进行测试）。
 - 推送 `v*` 标签（如 `v1.0.3`）并通过回归测试后：
-  - **GitHub Releases**：仅创建纯源码 Release，不上传编译后的二进制压缩包；
+  - **GitHub Releases**：创建或更新对应版本 Release 并上传 `luban.zip`；
   - **npm**：按先平台包、后 `@milesmou/luban` 主包顺序发布（带 `--access public --provenance`，依赖仓库 Secret `NPM_TOKEN`）。
 - 手动触发 `workflow_dispatch` 时，留空 `release_tag` 仅执行构建与回归验证；填写已有 `v*` 标签可重跑该标签的发布流程。
