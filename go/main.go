@@ -313,7 +313,7 @@ func main() {
 		return
 	}
 	if p.opt["version"] != nil {
-		fmt.Fprintln(os.Stderr, "Luban 1.0.2 (Go)")
+		fmt.Fprintln(os.Stderr, "Luban 1.0.3 (Go)")
 		return
 	}
 	fmt.Println(string(encode(p.run())))

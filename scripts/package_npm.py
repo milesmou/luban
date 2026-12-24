@@ -132,10 +132,19 @@ def build_main_package(version: str) -> Path:
         shutil.rmtree(pkg_dir)
     pkg_dir.mkdir(parents=True, exist_ok=True)
 
-    for doc_name in ("LICENSE", "README.md"):
+    for doc_name in ("LICENSE", "README.md", "AGENTS.md"):
         src = ROOT / doc_name
-        if src.exists():
-            shutil.copy2(src, pkg_dir / doc_name)
+        if not src.exists():
+            raise FileNotFoundError(f"Required package file missing: {src}")
+        shutil.copy2(src, pkg_dir / doc_name)
+
+    docs_out = pkg_dir / "docs"
+    docs_out.mkdir(parents=True, exist_ok=True)
+    for doc_name in ("Agent使用说明文档.md", "数据表配置说明文档.md"):
+        src = ROOT / "docs" / doc_name
+        if not src.exists():
+            raise FileNotFoundError(f"Required Agent doc missing: {src}")
+        shutil.copy2(src, docs_out / doc_name)
 
     optional_deps = {f"{SCOPE}/luban-{suffix}": version for suffix, *_ in TARGETS}
     target_map = {
@@ -181,8 +190,10 @@ def build_main_package(version: str) -> Path:
             },
             "files": [
                 "bin",
+                "docs",
                 "index.js",
                 "index.d.ts",
+                "AGENTS.md",
                 "LICENSE",
                 "README.md",
             ],
