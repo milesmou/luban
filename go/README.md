@@ -28,7 +28,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin
 
 ## 回归测试
 
-以下命令在本目录运行。固定回归需要 Python 3.12 和 openpyxl 3.1.5，基准文件已随仓库提供。
+以下命令在本目录运行。固定回归需要 Python 3.12 和 openpyxl 3.1.5，基准文件已随仓库提供。同一命令还会运行 Agent 命令检查，无需另行调用脚本。
 
 ```powershell
 go vet ./...

@@ -1,14 +1,11 @@
 package main
 
 import (
-	"encoding/csv"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/xuri/excelize/v2"
 )
@@ -20,6 +17,7 @@ type sheet struct {
 	rows       [][]string
 	vertical   bool
 	start      int
+	deferred   bool
 }
 
 func (s *sheet) source() M { m := M{"file": s.file}; put(m, "sheet", s.name); return m }
@@ -68,38 +66,11 @@ func (p *project) scan() {
 		file = filepath.ToSlash(file)
 		abs, e := filepath.Abs(path)
 		check(e)
+		headersOnly := p.action != "" && !isDef
 		switch strings.ToLower(filepath.Ext(file)) {
 		case ".csv":
-			data, e := os.ReadFile(path)
-			check(e)
-			if !utf8.Valid(data) {
-				fail("data", "%s is not valid UTF-8", file)
-			}
-			input := strings.TrimPrefix(string(data), "\ufeff")
-			lines := strings.Split(input, "\n")
-			r := csv.NewReader(strings.NewReader(input))
-			r.FieldsPerRecord = -1
 			s := &sheet{abs: abs, file: file}
-			for {
-				row, e := r.Read()
-				if e != nil {
-					if e == io.EOF {
-						break
-					}
-					fail("data", "%s: %v", file, e)
-				}
-				for i := range row {
-					line, col := r.FieldPos(i)
-					if col > len(lines[line-1]) || lines[line-1][col-1] != '"' {
-						row[i] = strings.TrimSpace(row[i])
-					}
-				}
-				line, _ := r.FieldPos(0)
-				for len(s.rows) < line-1 {
-					s.rows = append(s.rows, nil)
-				}
-				s.rows = append(s.rows, row)
-			}
+			s.rows, s.deferred = csvRows(abs, file, headersOnly)
 			p.sheets[file] = s
 		case ".xlsx":
 			book, e := excelize.OpenFile(path)
@@ -112,27 +83,10 @@ func (p *project) scan() {
 				if strings.ContainsAny(name[:1], "._~#") {
 					continue
 				}
-				rows, e := book.GetRows(name, excelize.Options{RawCellValue: true})
-				check(e)
-				s := &sheet{abs: abs, file: file, name: name, rows: rows, sheetIndex: index}
+				rows, deferred := excelRows(book, name, mac, headersOnly)
+				s := &sheet{abs: abs, file: file, name: name, rows: rows, sheetIndex: index, deferred: deferred}
 				if !strings.HasPrefix(s.cell(0, 0), "##") {
 					continue
-				}
-				normalizeDates(book, name, rows, mac)
-				merged, e := book.GetMergeCells(name)
-				check(e)
-				for _, v := range merged {
-					x, y, _ := excelize.CellNameToCoordinates(v.GetStartAxis())
-					end, _, _ := excelize.CellNameToCoordinates(v.GetEndAxis())
-					if x < end && y <= len(rows) && strings.HasPrefix(s.cell(y-1, 0), "##var") {
-						a := rows[y-1]
-						for len(a) < end {
-							a = append(a, "")
-						}
-						a[end-1] = a[x-1] + "]"
-						a[x-1] = "[" + a[x-1]
-						rows[y-1] = a
-					}
 				}
 				p.sheets[s.input()] = s
 			}
@@ -193,7 +147,8 @@ type table struct {
 	b                             *bean
 	s, src                        *sheet
 	rows                          []M
-	keys                          map[string]bool
+	keys                          map[string]int // One-based record positions, zero means absent.
+	invalidIndex                  bool
 }
 
 func short(s string) string { i := strings.LastIndex(s, "."); return s[i+1:] }
@@ -321,6 +276,7 @@ func (s *sheet) fields(host string, p *project) []*field {
 				schemaErr("Missing base field %s", base)
 			}
 			origin.variants = append(origin.variants, variant)
+			p.addVariant(host+"."+base, variant)
 			if p.variant(host+"."+base) == variant {
 				origin.col = j
 				origin.end = j
@@ -345,7 +301,7 @@ func (s *sheet) fields(host string, p *project) []*field {
 	}
 	for _, f := range fields {
 		if v := p.variant(host + "." + f.name); len(f.variants) > 0 && v != "" && !slices.Contains(f.variants, v) {
-			schemaErr("Unknown variant %s for %s", v, f.name)
+			invalidVariant(host+"."+f.name, v, f.variants)
 		}
 	}
 	return fields
@@ -386,7 +342,7 @@ func (p *project) addTable(s, src *sheet, name, value, comment string, meta map[
 	if len(b.fields) == 0 {
 		schemaErr("No fields in %s", name)
 	}
-	t := &table{inputs: []*sheet{s}, defaultIndex: meta["index"] == "", name: name, s: s, src: src, b: b, key: meta["index"], mode: meta["mode"], comment: comment, out: meta["output"], groups: split(meta["group"]), keys: map[string]bool{}, deps: []string{}, rows: []M{}}
+	t := &table{inputs: []*sheet{s}, defaultIndex: meta["index"] == "", name: name, s: s, src: src, b: b, key: meta["index"], mode: meta["mode"], comment: comment, out: meta["output"], groups: split(meta["group"]), keys: map[string]int{}, deps: []string{}, rows: []M{}}
 	if fromHeader {
 		b.groups = t.groups
 	}
@@ -597,7 +553,13 @@ func (p *project) find(name string) *table {
 		}
 	}
 	if len(match) != 1 {
-		cli("Unknown or ambiguous table %s: %s", name, strings.Join(names, ", "))
+		if len(names) == 0 {
+			for _, candidate := range p.visible() {
+				names = append(names, candidate.name, strings.TrimPrefix(short(candidate.name), "Tb"))
+			}
+			unknown("table", name, names)
+		}
+		cli("Ambiguous table %s: %s", name, strings.Join(names, ", "))
 	}
 	return match[0]
 }

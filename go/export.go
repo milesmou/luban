@@ -224,24 +224,23 @@ func (p *project) inspect() any {
 		return p.describe()
 	}
 	t := p.find(p.name)
-	if !p.active(t.groups) {
-		cli("Unknown table %s", t.name)
-	}
-	if p.action == "get" {
-		rows := t.rows
-		if p.opt["id"] != nil {
-			if t.b.field(t.key) == nil {
-				cli("--id requires a single primary key.")
-			}
-			rows = nil
-			for _, m := range t.rows {
-				if fmt.Sprint(m[t.key]) == p.opt["id"][0] {
-					rows = append(rows, m)
-				}
-			}
+	switch p.action {
+	case "get", "refs":
+		return p.query(t)
+	case "info":
+		if len(p.args) == 0 {
+			return p.info(t)
 		}
-		return json.RawMessage(p.data(t, "json", rows))
+		result := []M{p.info(t)}
+		for _, name := range p.args {
+			result = append(result, p.info(p.find(name)))
+		}
+		return result
 	}
+	panic("unreachable action")
+}
+
+func (p *project) info(t *table) M {
 	fields, details := M{}, M{}
 	users := []string{}
 	for _, u := range p.visible() {
@@ -277,6 +276,7 @@ func (p *project) inspect() any {
 	if len(t.groups) > 0 {
 		info["groups"] = t.groups
 	}
+	p.relatedTypes(info, t.b)
 	return info
 }
 func (p *project) sortedBeans() []*bean {

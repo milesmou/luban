@@ -36,16 +36,16 @@ def setup():
 """)
     write("Data/#Global.csv", "##var#mode=one,target\n##type,int#ref=battle.TbTarget\n,1\n")
     write("Data/#Zone.csv", '"##var#mode=list#index=id,code",id,code\n##type,int,string\n,1,east\n')
-    run(exe, "-c", "cs-bin", "cs-dotnet-json", "typescript-bin",
-        "typescript-json", "javascript-bin", "javascript-json", "gdscript-json")
+    run(exe, "-c", "cs", "cs-json", "ts",
+        "ts-json", "js", "js-json", "gd")
 
 
 def cs():
     for source in (repo / "tests/runtime/csharp").glob("*.cs"):
         shutil.copy(source, root / source.name)
     for target, loader in [
-        ("cs-bin", 'new Luban.ByteBuf(File.ReadAllBytes($"Gen/all/bin/{f}.bin"))'),
-        ("cs-dotnet-json", 'JsonDocument.Parse(File.ReadAllBytes($"Gen/all/json/{f}.json")).RootElement')
+        ("cs", 'new Luban.ByteBuf(File.ReadAllBytes($"Gen/all/bin/{f}.bin"))'),
+        ("cs-json", 'JsonDocument.Parse(File.ReadAllBytes($"Gen/all/json/{f}.json")).RootElement')
     ]:
         write("Check.csproj", f"""<Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
@@ -74,9 +74,9 @@ if (!tables.Unload("TbTarget") || tables.IsLoaded("TbOther")) throw new Exceptio
 
 
 def scripts():
-    for fmt in ("bin", "json"):
-        write(f"Gen/all/javascript-{fmt}/package.json", '{"type":"module"}')
-        write(f"Gen/all/typescript-{fmt}/check.ts", """
+    for suffix in ("", "-json"):
+        write(f"Gen/all/js{suffix}/package.json", '{"type":"module"}')
+        write(f"Gen/all/ts{suffix}/check.ts", """
 import { Tables, battle } from "./schema"
 export function api(t: Tables) {
     const target: battle.Target | undefined = t.TbGlobal.target_ref
@@ -85,17 +85,17 @@ export function api(t: Tables) {
 }
 """)
     run(shutil.which("tsc.cmd") or "tsc", "--strict", "--target", "ES2017", "--lib", "ES2017",
-        "--module", "commonjs", *[f"Gen/all/typescript-{fmt}/check.ts" for fmt in ("bin", "json")])
+        "--module", "commonjs", *[f"Gen/all/ts{suffix}/check.ts" for suffix in ("", "-json")])
     write("check.mjs", """
 import assert from "node:assert/strict";
 import fs from "node:fs";
-for (const lang of ["javascript","typescript"]) for (const fmt of ["bin","json"]) {
-    const api = await import("./Gen/all/"+lang+"-"+fmt+"/schema.js");
+for (const lang of ["js","ts"]) for (const fmt of ["bin","json"]) {
+    const api = await import("./Gen/all/"+lang+(fmt === "bin" ? "" : "-json")+"/schema.js");
     const tables = new api.Tables(f => {
         const data = fs.readFileSync("Gen/all/"+fmt+"/"+f+"."+fmt);
         return fmt === "bin" ? new api.ByteBuf(data) : JSON.parse(data);
     });
-    assert(tables.TbGlobal.target_ref instanceof (lang === "javascript" ? api.BattleTarget : api.battle.Target));
+    assert(tables.TbGlobal.target_ref instanceof (lang === "js" ? api.BattleTarget : api.battle.Target));
     const buff = tables.TbBuff.get(1);
     assert(buff.effect instanceof api.Pulse && buff.effect instanceof api.Heal);
     assert.deepEqual([buff.effect.duration, buff.effect.hp, buff.effect.period], [2,5,8]);
@@ -110,7 +110,7 @@ for (const lang of ["javascript","typescript"]) for (const fmt of ["bin","json"]
     if (fmt === "bin") assert(tables.TbOther.get(1).setItems.has(2));
     else assert.deepEqual(tables.TbOther.get(1).setItems, [1, 2]);
     assert.equal(tables.TbOther.get(1).byName.get("hey"), 2);
-    if (lang === "typescript") assert.equal(tables.TbZone.getByCode("east").id, 1);
+    if (lang === "ts") assert.equal(tables.TbZone.getByCode("east").id, 1);
 }
 """)
     run("node", "check.mjs")
@@ -119,7 +119,7 @@ for (const lang of ["javascript","typescript"]) for (const fmt of ["bin","json"]
 def godot():
     write("project.godot", 'config_version=5\n[application]\nconfig/name="Luban"\n')
     write("check.gd", """extends SceneTree
-const SchemaFile = preload("res://Gen/all/gdscript-json/schema.gd")
+const SchemaFile = preload("res://Gen/all/gd/schema.gd")
 func read(name):
     return JSON.parse_string(FileAccess.get_file_as_string("res://Gen/all/json/%s.json" % name))
 func _initialize():

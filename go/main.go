@@ -17,6 +17,11 @@ var help string
 type M = map[string]any
 type options map[string][]string
 type project struct {
+	args                                       []string
+	filters                                    map[string]string
+	offset, limit                              int
+	variantChoices                             map[string][]string
+	issues                                     []M
 	groupNames                                 map[string]string
 	defaults, defined                          []string
 	opt                                        options
@@ -102,12 +107,12 @@ func unique(a []string, s string) []string {
 }
 func parse(args []string) *project {
 	o := options{}
-	p := &project{opt: o, extra: map[string]string{}, variants: map[string]string{}, beans: map[string]*bean{}, enums: map[string]*enum{}, sheets: map[string]*sheet{}}
+	p := &project{limit: -1, variantChoices: map[string][]string{}, opt: o, extra: map[string]string{}, variants: map[string]string{}, beans: map[string]*bean{}, enums: map[string]*enum{}, sheets: map[string]*sheet{}}
 	alias := map[string]string{"-c": "codeTarget", "-d": "dataTarget", "-x": "xargs", "-t": "target", "-o": "outputTable", "-g": "group", "-i": "includeTag", "-e": "excludeTag", "-v": "verbose", "-h": "help"}
 	var pos []string
 	for i := 0; i < len(args); i++ {
 		k, v, eq := strings.Cut(args[i], "=")
-		if !strings.HasPrefix(k, "-") || len(pos) == 2 && pos[0] == "get" && regexp.MustCompile("^-[0-9]+$").MatchString(k) {
+		if !strings.HasPrefix(k, "-") || len(pos) >= 2 && (pos[0] == "get" || pos[0] == "refs") && regexp.MustCompile("^-[0-9]+$").MatchString(k) {
 			if len(pos) != i {
 				cli("Unknown option: %s", args[i])
 			}
@@ -121,17 +126,20 @@ func parse(args []string) *project {
 		}
 		multi := false
 		switch k {
-		case "help", "version", "verbose", "dryRun", "listTables":
+		case "help", "version", "verbose", "dryRun":
+			if eq {
+				cli("Unexpected value for --%s", k)
+			}
 			o[k] = []string{"true"}
 			continue
 		case "codeTarget", "dataTarget", "xargs", "outputTable", "group", "includeTag", "excludeTag", "defineGroup", "variant":
 			multi = true
-		case "dataDir", "target", "manager", "topModule", "dataVersion", "describe", "query", "id":
+		case "dataDir", "target", "manager", "topModule", "dataVersion", "limit", "offset", "where":
 		default:
 			cli("Unknown option: %s", args[i])
 		}
 		if !eq {
-			if i+1 == len(args) || strings.HasPrefix(args[i+1], "-") && k != "id" {
+			if i+1 == len(args) || strings.HasPrefix(args[i+1], "-") {
 				cli("Missing value for --%s", k)
 			}
 			i++
@@ -159,33 +167,18 @@ func parse(args []string) *project {
 			if len(pos) != 1 {
 				cli("Unexpected argument")
 			}
-		case "info", "get":
-			if len(pos) < 2 || len(pos) > 3 || len(pos) == 3 && p.action != "get" {
-				cli("Expected table name and optional id")
+		case "info", "get", "refs":
+			if len(pos) < 2 || p.action == "refs" && len(pos) != 3 {
+				cli("Expected table name and record key for refs, or table name for info/get")
 			}
 			p.name = pos[1]
-			if len(pos) == 3 {
-				if o["id"] != nil {
-					cli("Only one record id is allowed")
-				}
-				o["id"] = pos[2:]
-			}
+			p.args = pos[2:]
 		default:
 			cli("Unknown command: %s", pos[0])
 		}
 	}
-	for key, act := range map[string]string{"listTables": "list", "describe": "info", "query": "get"} {
-		if o[key] != nil {
-			if p.action != "" {
-				cli("Conflicting commands")
-			}
-			p.action = act
-			p.name = o[key][0]
-		}
-	}
-	if o["id"] != nil && p.action != "get" {
-		cli("--id requires get")
-	}
+	p.parseFilters()
+	p.checkExtras()
 	if p.action != "" && (o["codeTarget"] != nil || o["dataTarget"] != nil || o["dryRun"] != nil) {
 		cli("Inspection cannot be combined with generation.")
 	}
@@ -233,17 +226,12 @@ func parse(args []string) *project {
 	infer := o["dataTarget"] == nil
 	codeOnly := true
 	for _, k := range o["codeTarget"] {
-		switch k {
-		case "cs-bin", "cs-dotnet-json", "typescript-bin", "typescript-json", "javascript-bin", "javascript-json", "gdscript-json":
-		default:
-			coded("other", "error.behaviour.not_exists", "Unknown code target: "+k)
+		format, ok := codeFormats[k]
+		if !ok {
+			unknownTarget(k, true)
 		}
 		codes = unique(codes, k)
 		if infer {
-			format := "json"
-			if strings.HasSuffix(k, "-bin") {
-				format = "bin"
-			}
 			if p.x(k, "outputCodeDir", "") == "" || p.x(format, "outputDataDir", "") != "" {
 				codeOnly = false
 			}
@@ -255,7 +243,7 @@ func parse(args []string) *project {
 	}
 	for _, k := range o["dataTarget"] {
 		if k != "json" && k != "bin" {
-			coded("other", "error.behaviour.not_exists", "Unknown data target: "+k)
+			unknownTarget(k, false)
 		}
 		data = unique(data, k)
 	}
@@ -288,15 +276,19 @@ func (p *project) run() any {
 	}
 	p.scan()
 	p.schema()
-	if p.action != "" && p.action != "get" {
+	p.checkVariants()
+	if p.action != "" {
 		return p.inspect()
 	}
-	records := p.validate()
-	if p.action == "get" {
-		return p.inspect()
+	generating := len(o["codeTarget"])+len(o["dataTarget"]) > 0
+	if generating && len(p.visible()) == 0 {
+		dir, err := filepath.Abs(p.dir)
+		check(err)
+		panic(M{"category": "schema", "code": "error.schema.no_tables", "dataDir": dir, "target": p.target, "groups": p.groups, "message": "No visible tables in " + dir, "hint": "Check --dataDir, # filenames, sheet headers and target groups."})
 	}
+	records := p.validate(nil)
 	stats := M{"version": 1, "ok": true, "exitCode": 0, "errors": []any{}, "tables": len(p.tables), "records": records}
-	if len(o["codeTarget"])+len(o["dataTarget"]) > 0 {
+	if generating {
 		p.generate(stats)
 	}
 	return stats
@@ -315,6 +307,7 @@ func main() {
 				}
 				e = M{"version": 1, "exitCode": 1, "ok": false, "errors": []M{e}}
 			}
+			e["errorCount"] = len(e["errors"].([]M))
 			fmt.Fprintln(os.Stderr, string(encode(e)))
 			os.Exit(1)
 		}

@@ -160,6 +160,7 @@ type location struct {
 	t                *table
 	r, c             int
 	path, field, raw string
+	typ              *dtype
 }
 
 func (l location) err(cat, code, msg string) {
@@ -201,12 +202,17 @@ func (l location) err(cat, code, msg string) {
 		e["target"] = msg
 		e["message"] = fmt.Sprintf("%s = %s not found in %s", l.path, l.raw, msg)
 	}
+	l.typ.explain(e, code)
 	panic(e)
 }
 
 func (d *dtype) referenceExists(value string) bool {
+	// A broken target index cannot prove that a reference is missing.
+	if d.target.invalidIndex {
+		return true
+	}
 	if d.refIndex == "" {
-		return d.target.keys["="+value]
+		return d.target.keys[d.target.key+"="+value] != 0
 	}
 	if d.target.mode == "one" {
 		for _, row := range d.target.rows {
@@ -220,19 +226,23 @@ func (d *dtype) referenceExists(value string) bool {
 		}
 		return false
 	}
-	return d.target.keys[d.refIndex+"="+value]
+	return d.target.keys[d.refIndex+"="+value] != 0
 }
 func (p *project) verify(d *dtype, l location, v any) {
 	if v != nil && len(d.attrs) > 0 {
+		l.typ = d
 		p.checks = append(p.checks, func() { p.validateValue(d, l, v) })
 	}
+}
+func isDefault(v any) bool {
+	return v == int64(0) || v == float64(0) || v == float32(0) || v == false || v == ""
 }
 func (p *project) validateValue(d *dtype, l location, v any) {
 	if v == nil {
 		return
 	}
 	value := fmt.Sprint(v)
-	zero := v == int64(0) || v == float64(0) || v == float32(0) || v == false || v == ""
+	zero := isDefault(v)
 	for _, k := range slices.Sorted(maps.Keys(d.attrs)) {
 		a := d.attrs[k]
 		ok := true
@@ -311,6 +321,7 @@ func (p *project) validateValue(d *dtype, l location, v any) {
 	}
 }
 func (p *project) read(d *dtype, l location) any {
+	l.typ = d
 	if strings.Count(l.path, ".") > 128 {
 		l.err("data", "parse_failed", "Recursive bean exceeds maximum depth")
 	}
@@ -381,6 +392,9 @@ func (p *project) read(d *dtype, l location) any {
 			l.err("data", "bean", "Too many fields for "+b.name)
 		}
 		for i, f := range b.fields {
+			if p.action != "" && !p.active(f.groups) {
+				continue
+			}
 			sub := l
 			sub.path += "." + f.name
 			sub.raw = at(parts, i)
@@ -476,7 +490,7 @@ func (p *project) read(d *dtype, l location) any {
 }
 func (p *project) column(t *table, f *field, r, end int) any {
 	s := t.s
-	l := location{t, r, f.col, t.b.name + "." + f.name, f.name, s.value(r, f.col)}
+	l := location{t, r, f.col, t.b.name + "." + f.name, f.name, s.value(r, f.col), f.typ}
 	if f.end == f.col && !f.multi {
 		return p.read(f.typ, l)
 	}
@@ -516,6 +530,9 @@ func (p *project) column(t *table, f *field, r, end int) any {
 			if field == nil {
 				schemaErr("Unknown field %s.%s", d.b.name, key)
 			}
+			if p.action != "" && !p.active(field.groups) {
+				continue
+			}
 			x := sub
 			x.c = j
 			x.raw = s.value(i, j)
@@ -530,10 +547,14 @@ func (p *project) column(t *table, f *field, r, end int) any {
 	p.verify(f.typ, l, a)
 	return a
 }
-func (p *project) validate() int {
+func (p *project) validate(needed map[*table]bool) int {
 	count := 0
 	for _, main := range p.tables {
+		if needed != nil && !needed[main] {
+			continue
+		}
 		for _, s := range main.inputs {
+			s.loadRows()
 			copyTable := *main
 			copyTable.s = s
 			t := &copyTable
@@ -555,26 +576,44 @@ func (p *project) validate() int {
 				}
 				m := M{}
 				for _, f := range t.b.fields {
-					m[f.name] = p.column(t, f, r, end)
+					if needed != nil && !p.active(f.groups) {
+						continue
+					}
+					before := len(p.checks)
+					if !p.capture(func() { m[f.name] = p.column(t, f, r, end) }) {
+						p.checks = p.checks[:before]
+						if main.mode == "one" {
+							main.invalidIndex = true
+						}
+					}
 				}
 				for _, index := range split(t.key) {
 					var values []any
 					keys := strings.Split(index, "+")
 					for _, k := range keys {
-						values = append(values, m[k])
+						v, ok := m[k]
+						if !ok {
+							main.invalidIndex = true
+							break
+						}
+						values = append(values, v)
 					}
-					id := index + string(encode(values))
-					if t.keys[id] {
-						f := t.b.field(keys[0])
-						location{t, r, f.col, t.b.name + "." + f.name, f.name, s.value(r, f.col)}.err("data", "duplicate_key", "Duplicate key "+id)
+					if len(values) != len(keys) {
+						continue
 					}
-					t.keys[id] = true
+					var id string
 					if len(values) == 1 {
-						t.keys[index+"="+fmt.Sprint(values[0])] = true
+						id = index + "=" + fmt.Sprint(values[0])
+					} else {
+						id = index + "=" + string(encode(values))
 					}
-					if index == t.key && len(values) == 1 {
-						t.keys["="+fmt.Sprint(values[0])] = true
+					if t.keys[id] != 0 {
+						f := t.b.field(keys[0])
+						p.capture(func() {
+							location{t, r, f.col, t.b.name + "." + f.name, f.name, s.value(r, f.col), f.typ}.err("data", "duplicate_key", "Duplicate key "+id)
+						})
 					}
+					t.keys[id] = len(main.rows) + 1
 				}
 				main.rows = append(main.rows, m)
 				count++
@@ -583,26 +622,15 @@ func (p *project) validate() int {
 		}
 		t := main
 		if t.mode == "one" && len(t.rows) != 1 {
-			coded("data", "error.data.singleton_count", t.name+" table mode=one, but size != 1")
+			main.invalidIndex = true
+			p.capture(func() { coded("data", "error.data.singleton_count", t.name+" table mode=one, but size != 1") })
 		}
 	}
-	var issues []M
 	for _, test := range p.checks {
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					e, ok := r.(M)
-					if !ok || e["category"] != "validation" {
-						panic(r)
-					}
-					issues = append(issues, e)
-				}
-			}()
-			test()
-		}()
+		p.capture(test)
 	}
-	if len(issues) > 0 {
-		panic(M{"version": 1, "ok": false, "exitCode": 1, "errors": issues, "tables": len(p.tables), "records": count})
+	if len(p.issues) > 0 {
+		panic(M{"version": 1, "ok": false, "exitCode": 1, "errors": p.issues, "tables": len(p.tables), "records": count})
 	}
 	return count
 }

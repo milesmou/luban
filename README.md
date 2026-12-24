@@ -2,149 +2,50 @@
 
 [![license](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](./LICENSE)
 
-基于 [focus-creative-games/luban](https://github.com/focus-creative-games/luban) v5.2.0 演进的单文件游戏配置工具。正式构建使用 Go，程序内置模板和表格读取逻辑，运行时不需要安装 Go 或 .NET。
+Luban 是主要面向 AI Agent 和自动化流程的单文件游戏配置工具，基于 [focus-creative-games/luban](https://github.com/focus-creative-games/luban) v5.2.0 开发。正式构建使用 Go，程序内置模板和表格读取逻辑，运行时不需要安装 Go 或 .NET。
 
 [构建说明](./go/README.md) · [兼容性审计](./tests/compatibility.md) · [回归测试](./tests/README.md)
 
-> **主要面向 AI Agent 使用**：
-> - [数据表配置说明](./docs/数据表配置说明文档.md) 提供可直接复制的 CSV 和 Excel 配表示例，随工具一起发布。
-> - 随工具一同发布的 Agent 使用说明：**[docs/Agent使用说明文档.md](./docs/Agent使用说明文档.md)**
-> - 本仓库根目录规范入口：**[AGENTS.md](./AGENTS.md)**
+[Agent 操作规范](AGENTS.md) · [命令与迁移指南](docs/Agent使用说明文档.md) · [数据表配置手册](docs/数据表配置说明文档.md)
 
----
+## Agent 从哪里开始
 
-## 核心特性
-
-- **小游戏二进制加载**：`typescript-bin` 和 `javascript-bin` 在生成的 `schema.ts` 或 `schema.js` 中直接导出 `ByteBuf` 和 `Tables`，接收 `ArrayBuffer` 或 `Uint8Array`。内置 UTF-8 解码，无需 DOM、Node.js 或第三方运行时库。
-
-- **运行时加载**：默认全量加载。构造管理器时传入第二个参数 `true` 可启用懒加载，支持按表预加载、查询缓存、卸载与重载。JS 和 TS 支持异步加载及批量卸载。详见 [Agent 使用说明第 6 节](./docs/Agent使用说明文档.md#6-加载生成的数据)。
-
-- **命令行配置**：内置默认分组与目标（`all` / `client` / `server` / `editor`），所有配置均可通过默认值 + 命令行参数控制。
-- **表头自描述，免维护 `__tables__`**：
-  - `.xlsx`：自动按工作表（Sheet）独立成表，直接使用 Sheet 名作为表名。
-  - `.csv`：支持 `#表名[-注释].csv` 自动导入，强制 **UTF-8** 编码校验，彻底杜绝 GBK/ANSI 乱码隐患。
-  - 支持在 A1 单元格直接声明 `#mode=one|list|map`、`#index=...`、`#group=...`、`#output=...`。
-- **聚焦常用目标**：内置 C#、TypeScript、JavaScript、GDScript 代码生成器与 `bin` / `json` 导出，支持数据校验、`luban schema` 结构查询及 JSON 诊断。
-
----
-
-## 支持范围
-
-| 类别 | 内置支持 |
-| :--- | :--- |
-| **代码生成 (`-c`)** | `cs-bin`, `cs-dotnet-json`, `typescript-bin`, `typescript-json`, `javascript-bin`, `javascript-json`, `gdscript-json` |
-| **数据导出 (`-d`)** | `bin`（默认 `.bin`）、`json`（默认紧凑 `.json`） |
-| **数据源 & Schema** | `.xlsx`（OpenXML）、`.csv`（强制 UTF-8，固定 `,` 分隔） |
-| **数据校验器** | `ref`, `range`, `set`, `size`, `index`, `regex`, `not-default`, `path` |
-
----
-
-日期字段 `datetime` 固定按 UTC+8 解析并导出 Unix 秒数。迁移旧命令时请移除时区选项。其他时区的时间可换算为 Unix 秒数后使用 `long` 填写。
-
-## 自动收集与命名规则
-
-运行 `luban --dataDir <dir>` 时，会自动扫描 `<dataDir>`：
-
-### 1. `.xlsx` 文件（按 Sheet 独立成表）
-- 扫描所有未被忽略的 `.xlsx` 文件（文件名无需 `#` 前缀），每个有效 Sheet 独立生成一张表。
-- **自动忽略**：
-  - 任意一级目录名、文件名或 Sheet 名以 `.`、`_`、`~` 开头；
-  - Sheet 名以 `#` 开头；
-  - Sheet 的 `A1` 单元格不以 `##` 开头。
-- **命名映射**：Sheet 名默认匹配 `^([a-zA-Z0-9._]+)(-.*)?$`（支持 `Item`、`Item-道具表`、`battle.Skill-技能表`；若已含 `Tb` 前缀如 `TbItem` 会自动去重，不生成 `TbTbItem`）。子目录名会自动拼入命名空间。
-
-### 2. `.csv` 文件（按文件名规则成表）
-- 匹配默认正则 `#([a-zA-Z0-9-._]+)(-.*)?$`（如 `#Item.csv`、`#Item-道具表.csv`、`battle/#Skill.csv`），且 `A1` 必须以 `##` 开头。
-- **强制 UTF-8**：无 BOM 或带 BOM 的 UTF-8 均支持；遇到 GBK、UTF-16 等非 UTF-8 文件将直接报错拦截。
-
-### 3. A1 单元格表级自描述元信息（`.xlsx` / `.csv` 通用）
-自动导入的表默认为 `mode=map`（以第一列为主键），可在 `A1` 用 `#key=value` 覆盖：
-
-- **纵表单例表**（适合全局配置）：
-  ```csv
-  ##column#mode=one,##type,##,
-  max_level,int,最大等级,100
-  init_gold,int,初始金币,500
-  app_title,string,标题,Demo
-  ```
-- **横表单例表**：`##var#mode=one,version,debug_mode`
-- **联合索引列表表**：`##var#mode=list#index=uid+stage,uid,stage,points`
-- **表级分组**：`##var#group=c` 或 `##var#group=c|s`
-- **自定义输出文件名**：`##var#output=custom_name`
-
-### 4. 可选全局 Schema 表
-当项目需要跨表复用的自定义 `bean`、多态继承或强类型 `enum` 时，可在 `<dataDir>` 或 `<dataDir>/Defines` 下放置 `__enums__.xlsx/.csv`、`__beans__.xlsx/.csv`、`__tables__.xlsx/.csv`，工具按约定文件名自动加载。
-
----
+- 维护现有项目时先运行 `luban list` 或 `luban info 表名`。只需查值时传主键，浏览大表时加 `--limit`。
+- 新建项目从下面的单表示例开始。修改工具前先读 [AGENTS.md](AGENTS.md) 的开发规范。
+- 正常业务调用只解析 JSON。退出码 0 读取 stdout，退出码 1 读取 stderr。
 
 ## 快速上手
 
-### 数据导出选项
+[下载发布包](https://github.com/milesmou/luban/releases/latest)。Windows x64 使用 `luban.exe`，macOS arm64 使用 `luban`。将程序加入 PATH 后，在项目根目录创建 `Data/#Item.csv`，用 UTF-8 保存以下内容。
 
-- `-d bin` 默认生成 `.bin`。原项目使用 `.bytes` 时追加 `-x bin.fileExt=bytes`，自定义后缀也可带前导点。加载代码中的文件后缀应与导出设置一致。
-- `-d json` 默认生成紧凑的 `.json` 数组。追加 `-x json.compact=false` 可启用换行和缩进。
-
-### 基本用法
-
-```bash
-# 列表、结构、记录和完整 Schema
-luban list
-luban info Item
-luban get Item 1001
-luban schema
-
-# 仅校验
-luban
-
-# 生成 C# 和二进制数据
-luban -c cs-bin
-
-# 生成客户端 TypeScript 和二进制数据
-luban -t client -c typescript-bin
-
-# 多语言、多格式并发导出
-luban -c cs-bin typescript-bin javascript-json gdscript-json
-
-# 自定义输入和输出目录
-luban --dataDir Config -c cs-bin -x outputCodeDir=out/cs -x outputDataDir=out/bin
+```csv
+##var,id,title,price
+##type,int,string,"int#range=[0,9999]"
+,1001,木剑,20
+,1002,药水,50
 ```
 
-**旧脚本迁移。** 查询完整结构请使用 `luban schema`。如需保存 JSON 文件，使用 `luban schema > schema.json`。 请移除强制加载、严格校验、增量开关、诊断格式、语言和显式 Schema 路径参数。将自定义的结构定义文件按类型改名为 `__tables__`、`__beans__` 或 `__enums__`，保留 `.csv` 或 `.xlsx` 后缀，放在输入根目录或其 `Defines` 子目录。旧参数会触发命令行错误。
+```bash
+luban info Item
+luban get Item 1001 1002
+luban get Item --where price=20 --limit 10
+luban refs Item 1001
+luban -t client -c ts
+```
 
-默认读取当前工作目录下的 `Data`，没有该目录时读取当前目录。可用 `--dataDir <目录>` 覆盖。已有脚本若依赖扫描整个项目且存在 `Data` 子目录，请显式传入 `--dataDir .`。
+最后一条命令校验全部表，生成 `Gen/client/ts/schema.ts` 和 `Gen/client/bin/tbitem.bin`。只需校验时运行 `luban`。`luban schema` 将完整结构写入标准输出。调用失败时从标准错误读取 JSON 诊断。
 
-- 直接运行 `luban` 会严格校验全部表，向标准输出写入 JSON 摘要，不生成文件。
-- `-c` 自动匹配数据格式。多个目标共用相同格式的数据，混用 Bin 和 JSON 时各导出一份。单独用 `-d bin` 或 `-d json` 只生成数据。
-- 默认输出到工作目录下的 `Gen/<分组目标>/<代码目标或数据格式>/`。分组目标默认为 `all`。显式指定的 `-d`、`outputCodeDir` 和 `outputDataDir` 优先。
-- 为兼容旧脚本，仅指定代码输出目录且省略 `-d` 和数据目录时只生成代码。要同时生成数据，可补上 `-d bin` 或 `-d json`。
-- 生成运行时代码或数据时始终严格校验，失败时不写入文件。数据导出自动复用未变化的表，可用 `--dryRun` 预览。`luban schema` 和 `luban info` 只读取结构，不校验数据行。
+## 支持范围
 
-### 常用命令行参数
+| 输入或目标 | 支持内容 |
+| --- | --- |
+| 数据源 | UTF-8 CSV、Excel XLSX，每个有效工作表独立成表 |
+| Bin | `cs`、`ts`、`js`。JS 和 TS 内置 ByteBuf，无需 DOM 或 TextDecoder |
+| JSON | `cs-json`、`ts-json`、`js-json`、`gd` |
+| 数据导出 | `-d bin` 或 `-d json`。指定代码目标时自动推断 |
+| 运行时 | 全量加载、懒加载、卸载、版本校验，JS 和 TS 支持异步加载 |
 
-| 参数 | 默认值 | 说明 |
-| :--- | :--- | :--- |
-| `--dataDir <dir>` | 优先 `Data`，其次 `.` | 数据源根目录 |
-| `-t, --target <name>` | `all` | 导出目标：`all` / `client`(`c`) / `server`(`s`) / `editor`(`e`) 或自定义名 |
-| `--topModule <ns>` | `cfg` | 顶级命名空间（传 `""` 为无命名空间） |
-| `--manager <name>` | `Tables` | 根表管理类名 |
-| `-g, --group <g1,g2>` | 按 target 映射 | 覆盖当前目标导出的分组 |
-| `-c, --codeTarget <names>` | - | 代码生成目标（可重复传入） |
-| `-d, --dataTarget <names>` | 从代码目标推断 | 数据导出目标（可重复传入） |
-| `-i, --includeTag <tags>` | - | 仅导出包含指定标签的记录 |
-| `-e, --excludeTag <tags>` | - | 排除包含指定标签的记录 |
-| `--variant <k=v>` | - | 字段/表变体设置 |
-| `-o, --outputTable <names>` | - | 仅导出指定表 |
-| `list` / `info <表>` / `schema` | 按需 | 表清单、含双向引用的表结构、完整 Schema |
-| `get <表> [键]` | 按需 | 严格校验并输出 JSON 记录 |
-| `--dryRun` | 关闭 | 预览变更，默认只清理清单内未手改的过期文件 |
-| `--dataVersion <版本>` | 无 | 生成 luban.version 和管理器校验接口 |
-| `-x, --xargs <k=v>` | - | 扩展选项（如 `outputCodeDir=...`、`pathValidator.rootDir=...`、`tableImporter.filePattern=...`） |
-| `-v, --verbose` | `false` | 输出 Debug 级别日志 |
-| `-h, --help` / `--version` | - | 完整帮助 / 版本信息 |
-
-默认静默运行。成功时标准输出为单行 JSON，失败时标准错误返回 JSON 诊断。加 `-v` 后标准错误还包含日志。旧版独立依赖查询已合并至 `info`。迁移脚本时请按退出码选择输出流，并参考 [结果字段说明](docs/Agent使用说明文档.md#7-读取校验结果)。
-
----
+旧脚本需将生成目标和默认代码目录改为短名，查询改用子命令。详见[迁移表](docs/Agent使用说明文档.md#5-旧脚本迁移)。
 
 ## 从源码构建
 

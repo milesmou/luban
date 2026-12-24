@@ -95,6 +95,10 @@ func (p *project) explicit(defs []*sheet) {
 					coded("schema", "error.def.table."+code, "Duplicate variant "+name+" "+v)
 				}
 				grouped[name][v] = declaration{src, r}
+				if v != "" {
+					p.addVariant(name, v)
+					p.addVariant(short(name), v)
+				}
 			}
 		}
 	}

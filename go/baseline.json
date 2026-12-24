@@ -20,13 +20,15 @@
   "args/-c schema-json --dryRun": [
     {
       "category": "other",
-      "code": "error.behaviour.not_exists"
+      "code": "error.behaviour.not_exists",
+      "target": "schema-json"
     }
   ],
   "args/-c unknown": [
     {
       "category": "other",
-      "code": "error.behaviour.not_exists"
+      "code": "error.behaviour.not_exists",
+      "target": "unknown"
     }
   ],
   "args/-d bin -x dataExporter=unknown": [
@@ -56,16 +58,17 @@
   "args/-d unknown": [
     {
       "category": "other",
-      "code": "error.behaviour.not_exists"
+      "code": "error.behaviour.not_exists",
+      "target": "unknown"
     }
   ],
-  "args/get Test --id 1": [
+  "args/get Test -1": [],
+  "args/get Test 1": [
     {
       "id": 1,
       "val": 2
     }
   ],
-  "args/get Test -1": [],
   "args/info Test": {
     "bean": "Test",
     "dependencies": [],
@@ -1361,25 +1364,25 @@
       "owner": 2
     }
   ],
-  "schema/class/-c cs-bin --dryRun": [
+  "schema/class/-c cs --dryRun": [
     {
       "category": "codegen",
       "code": "error.codegen.field_preserved_keyword"
     }
   ],
-  "schema/class/-c gdscript-json --dryRun": [
+  "schema/class/-c gd --dryRun": [
     {
       "category": "codegen",
       "code": "error.codegen.field_preserved_keyword"
     }
   ],
-  "schema/class/-c javascript-bin --dryRun": [
+  "schema/class/-c js --dryRun": [
     {
       "category": "codegen",
       "code": "error.codegen.field_preserved_keyword"
     }
   ],
-  "schema/number/-c typescript-bin --dryRun": [
+  "schema/number/-c ts --dryRun": [
     {
       "category": "codegen",
       "code": "error.codegen.field_preserved_keyword"
@@ -1536,12 +1539,9 @@
   ],
   "tables/3": [
     {
-      "id": 1,
-      "name": "Hi"
-    },
-    {
-      "id": 2,
-      "name": "Hey"
+      "category": "cli",
+      "code": "error.cli.invalid_variant",
+      "value": "xxx"
     }
   ],
   "tables/4": [

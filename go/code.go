@@ -63,8 +63,8 @@ func (g *generator) managerCode() {
 	g.render(g.lang+"-manager", M{"Tables": tables, "Manager": name, "Loader": g.loader, "Input": g.input, "Version": version, "Files": strings.Join(files, ", ")})
 }
 func (p *project) code(target string) map[string][]byte {
-	g := &generator{project: p, bin: strings.HasSuffix(target, "-bin"), ts: strings.HasPrefix(target, "typescript")}
-	g.lang = map[string]string{"cs": "cs", "typescript": "ts", "javascript": "js", "gdscript": "gd"}[strings.Split(target, "-")[0]]
+	lang := strings.TrimSuffix(target, "-json")
+	g := &generator{project: p, lang: lang, bin: codeFormats[target] == "bin", ts: lang == "ts"}
 	if g.bin {
 		g.input = "ByteBuf"
 		g.loader = "ByteBufLoader"

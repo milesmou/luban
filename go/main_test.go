@@ -39,6 +39,9 @@ func reject(t *testing.T, category string, args ...string) {
 	defer func() {
 		v := recover()
 		m, ok := v.(M)
+		if errs, yes := m["errors"].([]M); yes && len(errs) > 0 {
+			m = errs[0]
+		}
 		if !ok || m["category"] != category {
 			t.Fatalf("expected %s, got %v", category, v)
 		}
@@ -70,8 +73,8 @@ func TestNestedNamespace(t *testing.T) {
 	fixture(t, "##var,id\n##type,int\n,1")
 	check(os.Mkdir("Data/battle", 0755))
 	check(os.Rename("Data/#Item.csv", "Data/battle/#Item.csv"))
-	parse([]string{"-c", "cs-bin", "typescript-bin"}).run()
-	for name, needle := range map[string]string{"cs-bin/battle/TbItem.cs": "namespace cfg.battle", "cs-bin/Tables.cs": "new battle.TbItem", "typescript-bin/schema.ts": "export namespace battle"} {
+	parse([]string{"-c", "cs", "ts"}).run()
+	for name, needle := range map[string]string{"cs/battle/TbItem.cs": "namespace cfg.battle", "cs/Tables.cs": "new battle.TbItem", "ts/schema.ts": "export namespace battle"} {
 		b, err := os.ReadFile(filepath.Join("Gen", "all", name))
 		check(err)
 		if !strings.Contains(string(b), needle) {

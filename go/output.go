@@ -175,7 +175,7 @@ func (p *project) generate(stats M) {
 	var dirs []string
 	selected := map[string]bool{}
 	for _, name := range p.opt["outputTable"] {
-		if !slices.ContainsFunc(p.tables, func(t *table) bool { return t.name == name }) {
+		if !slices.ContainsFunc(p.tables, func(t *table) bool { return t.name == name && p.active(t.groups) }) {
 			coded("schema", "error.def.output_table_not_found", "Unknown output table "+name)
 		}
 		selected[name] = true
@@ -260,7 +260,7 @@ func (p *project) generate(stats M) {
 		if !data {
 			for original, b := range files {
 				name := original
-				if !strings.HasPrefix(target, "cs-") {
+				if target != "cs" && target != "cs-json" {
 					name = strings.ReplaceAll(p.x(target, "outputFile", original), "\\", "/")
 				}
 				if name != original {

@@ -1,0 +1,141 @@
+"""Black-box checks for Agent commands, data isolation and output safety."""
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+from openpyxl import Workbook
+
+from compat import example_files
+
+
+def check_agent(exe):
+    with tempfile.TemporaryDirectory(prefix="luban-agent-") as folder:
+        root = Path(folder)
+        data = root / "Data"
+        data.mkdir()
+        example_files(data)
+        calls = 0
+
+        def call(*args, error=False):
+            nonlocal calls
+            calls += 1
+            p = subprocess.run([exe, *args], cwd=root, capture_output=True, timeout=20)
+            assert p.returncode == int(error), p
+            if error:
+                assert not p.stdout, p
+                report = json.loads(p.stderr)
+                assert report["errorCount"] == len(report["errors"]) > 0
+                assert report["ok"] is False and report["exitCode"] == 1
+                return report
+            assert not p.stderr, p
+            return json.loads(p.stdout)
+
+        def failure(*args):
+            return call(*args, error=True)["errors"][0]
+
+        def write(name, text):
+            (data / ("#" + name + ".csv")).write_text(text, encoding="utf8")
+
+        # Follow the standalone first-table walkthrough with the actual CSV
+        # from the manual. Commands are fixed here, never executed from Markdown.
+        sample = root / "Sample"
+        (sample / "Data").mkdir(parents=True)
+        (sample / "Data" / "#Level.csv").write_bytes((data / "#Level.csv").read_bytes())
+        selected = ["--dataDir", "Sample/Data"]
+        level = call("info", "Level", *selected)
+        assert level["name"] == "TbLevel" and level["key"] == "id" and level["fields"]["exp"] == "int"
+        assert call("get", "Level", "2", *selected) == [{"id": 2, "exp": 250}]
+        stats = call("-c", "cs", *selected, "-x", "outputCodeDir=Sample/Gen/all/cs",
+                     "outputDataDir=Sample/Gen/all/bin")
+        assert stats["tables"] == 1 and stats["records"] == 2
+        assert (sample / "Gen/all/cs/TbLevel.cs").is_file()
+        assert (sample / "Gen/all/bin/tblevel.bin").is_file()
+        preview = call("-t", "client", "-c", "ts", "--dryRun")
+        paths = {Path(c["path"]).as_posix() for c in preview["changes"]}
+        assert {"Gen/client/ts/schema.ts", "Gen/client/bin/tbitem.bin"} <= paths
+        assert not (root / "Gen").exists()
+
+        item, shop, buff = call("info", "Item", "Shop", "Buff")
+        assert item == call("info", "Item")
+        assert item["enums"]["Quality"] == {"COMMON": 1, "RARE": 2}
+        assert "beans" not in item and "enums" not in shop
+        assert shop["dependencies"] == ["TbItem"]
+        assert buff["parents"]["Heal"] == "Effect" and "duration" in buff["beans"]["Heal"]
+        assert "Reward" not in buff["beans"]
+        assert [r["id"] for r in call("get", "Item", "1002", "9999", "1001")] == [1002, 1001]
+        assert call("get", "Item", "--where", "quality=稀有") == call("get", "Item", "1002")
+        assert call("get", "Item", "--where", "quality=RARE", "--where", "price=20") == []
+        assert call("get", "Item", "--offset", "1", "--limit", "1")[0]["id"] == 1002
+        assert call("get", "Item", "--limit", "0") == []
+        assert call("get", "Item", "--offset", "200") == []
+        assert call("get", "Item", "--where", "note=null")[0]["id"] == 1001
+        failure("get", "Item", "--where", "price=20", "-t", "client")
+        failure("get", "Item", "--where", "x")
+        failure("get", "Item", "--limit", "-1")
+        failure("get", "Item", "--offset", "x")
+        failure("info", "Item", "--limit", "1")
+        failure("refs", "Item")
+        failure("info", "Item", "Missing")
+        assert failure("info", "Itme")["suggestion"] == "Item"
+        write("Inventory", '##var,id,items,by_key\n##type,int,"(list#sep=|),int#ref=TbItem","(map#sep=|),string,int#ref=TbItem"\n,9,1001|1002,a|1001\n')
+        refs = call("refs", "Item", "1001")
+        hits = {(r["table"], r.get("id"), r["field"]) for r in refs}
+        assert {("TbShop", 1, "item_id"), ("TbShop", 2, "bonus_id"),
+                ("TbInventory", 9, "items[0]"), ("TbInventory", 9, "by_key[0].value")} <= hits, refs
+        assert any(r["field"].endswith(".item_id") for r in refs)
+        assert call("refs", "Item", "0") == []
+        for option in ["--listTables", "--describe", "--query", "--id"]:
+            assert failure(option, "Item")["category"] == "cli"
+        for target in ["cs-bin", "cs-dotnet-json", "typescript-bin", "typescript-json",
+                       "javascript-bin", "javascript-json", "gdscript-json"]:
+            assert failure("-c", target)["suggestion"]
+        assert failure("-c", "ts", "-x", "outputCodeDr=bad")["suggestion"] == "outputCodeDir"
+        assert failure("-c", "ts", "-x", "ts.outputCodeDr=bad")["suggestion"] == "ts.outputCodeDir"
+        assert failure("--variant", "TbNotic=en")["suggestion"] == "TbNotice"
+        assert failure("--variant", "TbNotice=eng")["expected"] == ["en"]
+        assert not (root / "Gen").exists()
+        call("-d", "bin")
+        before = {p: p.read_bytes() for p in (root / "Gen").rglob("*") if p.is_file()}
+        assert before
+        (root / "Empty").mkdir()
+        assert call("list", "--dataDir", "Empty") == []
+        assert call("schema", "--dataDir", "Empty")["tables"] == []
+        for args in [("-d", "bin"), ("-c", "ts"), ("-d", "bin", "--dryRun")]:
+            err = failure("--dataDir", "Empty", *args)
+            assert err["code"] == "error.schema.no_tables" and Path(err["dataDir"]) == root / "Empty"
+        write("Broken", '##var,id,a,b,c\n##type,int,int,"int#range=[0,3]",Quality\n,1,x,8,INVALID\n,2,y,2,COMMON\n')
+        assert call("get", "Shop", "1")[0]["item_id"] == 1001
+        assert call("refs", "Item", "1001") == refs
+        report = call("-d", "bin", error=True)
+        errors = {(r["row"], r["field"]): r for r in report["errors"]}
+        assert report["errorCount"] == 4 and all(e["hint"] for e in errors.values()), errors
+        assert errors[3, "a"]["expectedType"] == "int" and errors[3, "b"]["expected"] == "[0,3]"
+        assert errors[3, "c"]["expected"] == ["COMMON", "RARE"]
+        assert {p: p.read_bytes() for p in (root / "Gen").rglob("*") if p.is_file()} == before
+        write("Broken", "##var,id\n##type,int\n" + ",bad\n" * 51)
+        report = call(error=True)
+        assert report["errorCount"] == 50 and report["truncated"] is True
+        assert all(e["code"] == "error.data.parse_failed" for e in report["errors"])
+        write("Broken", '##var,id\n##type,int\n,"unterminated')
+        assert call("get", "Item", "1001")[0]["id"] == 1001
+        failure("get", "Broken")
+        write("Broken", "##var,id\n##type,int\n,1\n")
+        write("Alpha", "##var,id,beta\n##type,int,int#ref=TbBeta\n,-1,1\n")
+        write("Beta", "##var,id,alpha\n##type,int,int#ref=TbAlpha\n,1,-1\n")
+        assert call("get", "Alpha", "-1")[0]["beta"] == 1
+        assert call("refs", "Alpha", "-1") == [{"table": "TbBeta", "id": 1, "field": "alpha"}]
+        write("Beta", "##var,id,alpha\n##type,int,int#ref=TbAlpha\n,bad,-1\n")
+        report = call("get", "Alpha", error=True)
+        assert report["errorCount"] == 1 and report["errors"][0]["field"] == "id"
+        book = Workbook()
+        for name, value in [("First", 5), ("Second", "bad")]:
+            sh = book.create_sheet(name)
+            sh.append(["##var", "id", "price"])
+            sh.append(["##type", "int", "int"])
+            sh.append([None, 1, value])
+        book.save(data / "prices.xlsx")
+        book.close()
+        assert call("get", "First", "1") == [{"id": 1, "price": 5}]
+        assert failure("get", "Second")["sheet"] == "Second"
+        print(f"{calls} Agent CLI checks passed")

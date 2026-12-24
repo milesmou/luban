@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from agent_checks import check_agent
 from compat import inheritance_files, edge_files, example_files, run
 
 BASE = Path(__file__).with_name("baseline.json")
@@ -104,7 +105,7 @@ def fixtures(exe, root):
         ["-d", "json", "-x", "json.compact=invalid"], ["-d", "bin", "-x", "outputDataDir=Data"],
         ["-d", "bin", "-x", "outputSaver=unknown"], ["-d", "bin", "-x", "dataExporter=unknown"],
         ["info", "Test"], ["list", "-x", "tableImporter.tableNameFormat=Config{0}"],
-        ["get", "Test", "--id", "1"], ["-c", "schema-json", "--dryRun"],
+        ["get", "Test", "1"], ["-c", "schema-json", "--dryRun"],
     ]:
         yield "args/" + " ".join(args), probe(exe, work, *args)
     for i, extra in enumerate([["json.compact=0", "data.lineEnding=lf", "json.fileEncoding=utf-16"],
@@ -113,10 +114,10 @@ def fixtures(exe, root):
         yield f"encoding/{i}", {f.name: digest(f.read_bytes()) for f in (work / f"out{i}").glob("tbtest.*")}
 
     for name, kind, args in [
-        ("test", "int", []), ("number", "int", ["-c", "typescript-bin", "--dryRun"]),
-        ("class", "int", ["-c", "cs-bin", "--dryRun"]),
-        ("class", "int", ["-c", "javascript-bin", "--dryRun"]),
-        ("class", "int", ["-c", "gdscript-json", "--dryRun"]),
+        ("test", "int", []), ("number", "int", ["-c", "ts", "--dryRun"]),
+        ("class", "int", ["-c", "cs", "--dryRun"]),
+        ("class", "int", ["-c", "js", "--dryRun"]),
+        ("class", "int", ["-c", "gd", "--dryRun"]),
         ("tag", "string#ref=TbTest", []),
     ]:
         (data / "#Test.csv").write_text(f"##var,id,{name}\n##type,int,{kind}\n,1,1\n", encoding="utf8")
@@ -211,6 +212,7 @@ def main():
         print(k, expected[k], actual[k])
     assert not errors, errors
     print(len(actual), "compatibility checks passed")
+    check_agent(exe)
 
 
 if __name__ == "__main__":

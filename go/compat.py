@@ -92,6 +92,18 @@ def edge_files(folder):
 def compare(exes, root, options):
     def both(*args):
         left, right = [run(exe, root, *args, *options) for exe in exes]
+        if args and args[0] == "info":
+            # Older clients lack these additive fields. Verify new entries against
+            # the already compared schema, and still compare every original field.
+            for key in ("beans", "enums", "parents"):
+                if key in right and key not in left:
+                    for name, value in right.pop(key).items():
+                        if key == "parents":
+                            assert beans[name]["parent"] == value
+                        elif key == "beans":
+                            assert {f["name"]: f["type"] for f in beans[name]["fields"]} == value
+                        else:
+                            assert {i["name"]: i["value"] for i in enums[name]["items"]} == value
         if left != right:
             if args == ('schema',):
                 for key in left:
@@ -107,7 +119,9 @@ def compare(exes, root, options):
         return left
 
     both()
-    both('schema')
+    schema = both('schema')
+    beans = {b['fullName']: b for b in schema['beans']}
+    enums = {e['fullName']: e for e in schema['enums']}
     tables = both('list')
     for table in tables:
         both('info', table['name'])
