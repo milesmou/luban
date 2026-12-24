@@ -177,10 +177,10 @@ def check_agent():
                              "-x", "outputDataDir=unsafe"], cwd=root, capture_output=True)
     assert result.returncode == 1 and not (root / "escape.bin").exists()
     # Exercise all registered code targets together with isolated output directories.
-    targets = ["cs-bin", "cs-simple-json", "cs-dotnet-json",
+    targets = ["cs-bin", "cs-dotnet-json",
                "javascript-bin", "javascript-json", "typescript-bin",
                "typescript-json", "gdscript-json", "schema-json"]
-    for removed in ["cs-newtonsoft-json", "cs-editor-json"]:
+    for removed in ["cs-simple-json", "cs-newtonsoft-json", "cs-editor-json"]:
         assert removed.encode() not in help_text
         report = invoke("-c", removed, "-d", "json", "-x", "outputCodeDir=obsolete/code",
                         "outputDataDir=obsolete/data", status=1)
@@ -280,7 +280,7 @@ def check_positions():
 
 
 def csharp():
-    for source in (repo / "src/Luban.Tests/RuntimeSupport").glob("*.cs"):
+    for source in (repo / "tests/runtime/csharp").glob("*.cs"):
         shutil.copy(source, root / "cs-bin")
     write("cs-bin/Test.csproj", """<Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup>

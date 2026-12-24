@@ -4,6 +4,8 @@
 
 Luban 从 UTF-8 CSV 和 Excel 工作簿（`.xlsx`）读取表结构与数据，可导出 Schema、校验数据、生成代码和数据文件。新建表默认采用 UTF-8 CSV（无 BOM）和二进制导出。
 
+发布包中的 `luban.exe` 是独立的 Go 程序，运行时无需安装 Go 或 .NET。迁移旧脚本时，请移除时区选项，并将 C# JSON 目标改为 `cs-dotnet-json`。首次切换建议加 `--dryRun` 检查计划，生成代码文本和增量缓存键可能变化。自动化按退出码、错误码和定位字段处理诊断，避免依赖消息语言或 JSON 属性顺序。
+
 ## 1. 从配置表生成代码和数据
 
 以下命令在项目根目录执行，假设 `luban` 已加入 PATH。在 Windows PowerShell 中使用当前目录的程序时，将命令开头的 `luban` 换成 `.\luban.exe`。运行 `luban --help` 查看全部参数，包括自定义分组和管理类名。
@@ -70,7 +72,7 @@ luban -c typescript-bin --dataVersion 1.0.0
 | 用途 | 代码目标 `-c` | 数据目标 `-d` |
 | --- | --- | --- |
 | 二进制加载 | `cs-bin`、`typescript-bin`、`javascript-bin` | `bin` |
-| JSON 加载 | `cs-simple-json`、`cs-dotnet-json`、`typescript-json`、`javascript-json`、`gdscript-json` | `json` |
+| JSON 加载 | `cs-dotnet-json`、`typescript-json`、`javascript-json`、`gdscript-json` | `json` |
 | 查看表结构 | `schema-json` | 省略 |
 
 **数据文件的后缀和排版**
@@ -83,7 +85,7 @@ luban -c cs-bin -x bin.fileExt=bytes -x outputCodeDir=Gen/Bytes/Code -x outputDa
 luban -c gdscript-json -x json.compact=false -x outputCodeDir=Gen/Gd/Code -x outputDataDir=Gen/Gd/Data
 ```
 
-C# 默认使用 `cs-bin` 搭配 `-d bin`。需要 JSON 时，使用 Luban.SimpleJSON 的项目选择 `cs-simple-json`，使用 System.Text.Json 的项目选择 `cs-dotnet-json`。两者读取相同的 JSON 数组，切换时需同步修改加载函数，示例见第 6.1 节。
+C# 默认使用 `cs-bin` 搭配 `-d bin`。需要 JSON 时，使用 `cs-dotnet-json` 和 System.Text.Json，加载示例见第 6.1 节。
 
 用 `--topModule` 设置命名空间，用 `--manager` 设置管理类名。
 
@@ -187,6 +189,7 @@ app_title,string,应用标题,Demo
 ## 5. 类型系统与校验器速查
 
 ### 5.1 常用类型写法（写在 `##type` 行）
+- `datetime` 固定按 UTC+8 解析，导出 Unix 时间戳（秒），不随系统时区或夏令时变化。其他时区的时间可预先转换为 Unix 秒数，使用 `long` 填写。
 - 基础类型：`bool`, `byte`, `short`, `int`, `long`, `float`, `double`, `string`, `datetime`
 - 可空类型：`int?`, `string?`, `MyBean?`。容器元素不可为空，不能写 `list,int?`。
 - 容器类型（CSV 中含逗号的类型写法须用双引号包裹，用 `#sep=` 指定单元内分隔符）：
@@ -201,10 +204,10 @@ app_title,string,应用标题,Demo
 | `ref` | `int#ref=TbItem` | 外键引用目标表主键必须存在 |
 | `ref`（忽略默认值） | `int#ref=TbItem?` | 值为 0/空串时跳过引用检查 |
 | `range` | `"int#range=[1,100]"` / `"float#range=(0,1]"` | 闭/开区间数值校验（CSV 含逗号需加引号） |
-| `set` | `"int#set=1,2,3"` / `"string#set=a,b"` | 白名单枚举值校验 |
+| `set` | `"int#set=1,2,3"` / `"string#set=a,b"` | 适用于整数、字符串和枚举。枚举支持名称、别名和合法数值 |
 | `size` | `"(list#size=3),int"` / `"(list#size=[1,5]),int"` | 容器长度约束（加在容器括号上） |
 | `index` | `"(list#index=pid),Part"` | 列表内元素字段唯一性并生成索引 |
-| `regex` | `string#regex=^[a-z0-9_]+$` | 正则校验 |
+| `regex` | `string#regex=^[a-z0-9_]+$` | 仅适用于字符串，按 UTF-16 码元匹配，单次限时 2 秒 |
 | `not-default` | `string!` 或 `string#not-default=1` | 禁止类型默认值（0 / 空串） |
 | `path` | `string#path=normal;*.png` | 资源文件存在校验（需传 `-x pathValidator.rootDir=<dir>`） |
 
@@ -214,12 +217,13 @@ app_title,string,应用标题,Demo
 
 ### 6.1 默认全量加载
 
+使用 C# 目标时，业务项目需要提供 Luban 运行时类型。仓库的 `tests/runtime/csharp/` 包含联测用的 `BeanBase`、`ITypeId`、`ByteBuf` 和 `StringUtil` 示例。编译该 `ByteBuf` 需要启用 `AllowUnsafeBlocks`。发布压缩包只包含工具和两份文档。
+
 管理器只接收加载函数时，构造阶段会读取本次导出的全部表。以下示例沿用这个行为。
 
 | 目标 | 加载示例 |
 | :--- | :--- |
 | **C# (`cs-bin`)** | `var tables = new cfg.Tables(f => new Luban.ByteBuf(File.ReadAllBytes($"{dir}/{f}.bin")));` |
-| **C# (`cs-simple-json`)** | `var tables = new cfg.Tables(f => Luban.SimpleJSON.JSON.Parse(File.ReadAllText($"{dir}/{f}.json")));` |
 | **C# (`cs-dotnet-json`)** | `var tables = new cfg.Tables(f => JsonDocument.Parse(File.ReadAllText($"{dir}/{f}.json")).RootElement);` |
 | **TypeScript / JS (`*-bin`)** | `const tables = new Tables(f => new ByteBuf(loadBytes(f)));` |
 | **TypeScript / JS (`*-json`)** | `const tables = new Tables(f => JSON.parse(fs.readFileSync(dir + '/' + f + '.json', 'utf8')));` |

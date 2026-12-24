@@ -1,14 +1,14 @@
-# Luban (NativeAOT Lite)
+# Luban
 
 [![license](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](./LICENSE)
 
-基于 [focus-creative-games/luban](https://github.com/focus-creative-games/luban) v5.2.0 深度精简改造的 **NativeAOT 单文件游戏配置工具**。
+基于 [focus-creative-games/luban](https://github.com/focus-creative-games/luban) v5.2.0 演进的单文件游戏配置工具。正式构建使用 Go，程序内置模板和表格读取逻辑，运行时不需要安装 Go 或 .NET。
 
-去除运行时反射、Scriban 模板引擎与冗余依赖后，直接编译为 **~7 MB 单文件原生可执行程序 `luban`**（无需安装 .NET Runtime，无需外部模板和配置文件，毫秒级冷启动），开箱即用且对 AI Agent 工作流高度友好。
+[构建说明](./go/README.md) · [兼容性审计](./tests/compatibility.md) · [回归测试](./tests/README.md)
 
 > **主要面向 AI Agent 使用**：
 > - [数据表配置说明](./docs/数据表配置说明文档.md) 提供可直接复制的 CSV 和 Excel 配表示例，随工具一起发布。
-> - 随工具一同发布的 Agent 使用说明：**[docs/Agent使用说明文档.md](./docs/Agent使用说明文档.md)**（执行 `dotnet publish` 后会与 `luban` 可执行程序一同输出到发布目录 `Agent使用说明文档.md`）
+> - 随工具一同发布的 Agent 使用说明：**[docs/Agent使用说明文档.md](./docs/Agent使用说明文档.md)**
 > - 本仓库根目录规范入口：**[AGENTS.md](./AGENTS.md)**
 
 ---
@@ -19,13 +19,12 @@
 
 - **运行时加载**：默认全量加载。构造管理器时传入第二个参数 `true` 可启用懒加载，支持按表预加载、查询缓存、卸载与重载。JS 和 TS 支持异步加载及批量卸载。详见 [Agent 使用说明第 6 节](./docs/Agent使用说明文档.md#6-加载生成的数据)。
 
-- **极小单文件 NativeAOT**：全静态编译、零反射、无外部 DLL/模板依赖（Windows `win-x64` 单个 `luban.exe` 约 **6.96 MB**），第三方 NuGet 依赖仅保留 `ExcelDataReader`。
 - **命令行配置**：内置默认分组与目标（`all` / `client` / `server` / `editor`），所有配置均可通过默认值 + 命令行参数控制。
 - **表头自描述，免维护 `__tables__`**：
   - `.xlsx`：自动按工作表（Sheet）独立成表，直接使用 Sheet 名作为表名。
   - `.csv`：支持 `#表名[-注释].csv` 自动导入，强制 **UTF-8** 编码校验，彻底杜绝 GBK/ANSI 乱码隐患。
   - 支持在 A1 单元格直接声明 `#mode=one|list|map`、`#index=...`、`#group=...`、`#output=...`。
-- **聚焦常用目标**：内置 C#、TypeScript、JavaScript、GDScript 纯 C# 代码生成器与 `bin` / `json` 导出，完整保留全部数据校验器与 `schema-json` 结构导出及 JSON 诊断。
+- **聚焦常用目标**：内置 C#、TypeScript、JavaScript、GDScript 代码生成器与 `bin` / `json` 导出，支持数据校验、 `schema-json` 结构导出及 JSON 诊断。
 
 ---
 
@@ -33,12 +32,14 @@
 
 | 类别 | 内置支持 |
 | :--- | :--- |
-| **代码生成 (`-c`)** | `cs-bin`, `cs-simple-json`, `cs-dotnet-json`, `typescript-bin`, `typescript-json`, `javascript-bin`, `javascript-json`, `gdscript-json`, `schema-json` |
+| **代码生成 (`-c`)** | `cs-bin`, `cs-dotnet-json`, `typescript-bin`, `typescript-json`, `javascript-bin`, `javascript-json`, `gdscript-json`, `schema-json` |
 | **数据导出 (`-d`)** | `bin`（默认 `.bin`）、`json`（默认紧凑 `.json`） |
 | **数据源 & Schema** | `.xlsx`（OpenXML）、`.csv`（强制 UTF-8，固定 `,` 分隔） |
 | **数据校验器** | `ref`, `range`, `set`, `size`, `index`, `regex`, `not-default`, `path` |
 
 ---
+
+日期字段 `datetime` 固定按 UTC+8 解析并导出 Unix 秒数。迁移旧命令时请移除时区选项。其他时区的时间可换算为 Unix 秒数后使用 `long` 填写。
 
 ## 自动收集与命名规则
 
@@ -133,7 +134,6 @@ luban --dataDir Config -c cs-bin -x outputCodeDir=out/cs -x outputDataDir=out/bi
 | `-e, --excludeTag <tags>` | - | 排除包含指定标签的记录 |
 | `--variant <k=v>` | - | 字段/表变体设置 |
 | `-o, --outputTable <names>` | - | 仅导出指定表 |
-| `--timeZone <tz>` | 系统默认 | `datetime` 时区（如 `Asia/Shanghai`） |
 | `list` / `info <表>` / `schema` | 按需 | 表清单、含双向引用的表结构、完整 Schema |
 | `get <表> [键]` | 按需 | 严格校验并输出 JSON 记录 |
 | `--dryRun` | 关闭 | 预览变更，默认只清理清单内未手改的过期文件 |
@@ -146,26 +146,22 @@ luban --dataDir Config -c cs-bin -x outputCodeDir=out/cs -x outputDataDir=out/bi
 
 ---
 
-## 从源码构建 NativeAOT 单文件
+## 从源码构建
 
-环境要求：**.NET 10 SDK** + 对应平台原生 C++ 链接器（Windows 需 Visual Studio C++ Build Tools，Linux 需 `clang` / `zlib1g-dev`，macOS 需 Xcode CLT）。
+使用 Go 1.24 或更新版本。在 Windows 仓库根目录执行以下命令可构建和打包。
 
-```bash
-# Windows (x64) -> src/Luban/bin/Release/net10.0/win-x64/publish/ (含 luban.exe 与两份说明文档)
-dotnet publish src/Luban/Luban.csproj -c Release -r win-x64
-
-# Linux (x64) -> src/Luban/bin/Release/net10.0/linux-x64/publish/ (含 luban 与两份说明文档)
-dotnet publish src/Luban/Luban.csproj -c Release -r linux-x64
-
-# macOS (arm64) -> src/Luban/bin/Release/net10.0/osx-arm64/publish/ (含 luban 与两份说明文档)
-dotnet publish src/Luban/Luban.csproj -c Release -r osx-arm64
+```powershell
+$env:CGO_ENABLED = "0"
+go -C go build -trimpath -ldflags="-s -w" -o bin/luban.exe .
+./go/bin/luban.exe --help
+./scripts/package-win.ps1
 ```
 
----
+构建产物为 `go/bin/luban.exe` 和 `go/bin/luban-win-x64.zip`。首次从旧版迁移时建议先运行 `--dryRun`，检查输出路径与增量清单。工具源码和模板位于 [go/](go/README.md)。构建工具无需 .NET。生成的 C# 代码由下游项目编译，相关运行时文件和验证方式见[测试说明](tests/README.md)。
 
 ## GitHub Actions 发布
 
-当前仅发布 Windows x64。**Release NativeAOT** 工作流生成 `luban-win-x64.zip`，内含 `luban.exe`、`Agent使用说明文档.md` 和 `数据表配置说明文档.md`。发布前会解压核对文件、验证程序架构并运行 `luban.exe --help`。
+当前仅发布 Windows x64。**Release Go** 工作流在 Linux 上交叉编译，随后在 Windows 上运行兼容性检查并生成 `luban-win-x64.zip`，内含 `luban.exe`、`Agent使用说明文档.md` 和 `数据表配置说明文档.md`。发布前会解压核对文件、验证程序架构并运行 `luban.exe --help`。
 
 - 推送以 `v` 开头的标签（如 `v1.0.1`）会自动发布到 GitHub Releases。
 - 手动运行时，留空 `release_tag` 仅生成 Actions 构建产物。填写已有的 `v` 开头标签可重新构建并发布该标签。

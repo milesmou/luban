@@ -1,0 +1,123 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestCompactNumbers(t *testing.T) {
+	for _, test := range []struct {
+		v     int64
+		width int
+		wire  string
+	}{
+		{0, 4, "00"}, {127, 4, "7f"}, {128, 4, "8080"}, {16383, 2, "bfff"}, {16384, 2, "ff4000"},
+		{-32768, 2, "ff8000"}, {16384, 4, "c04000"}, {1 << 21, 4, "e0200000"}, {1 << 28, 4, "f010000000"},
+		{-1, 4, "f0ffffffff"}, {-1, 8, "ffffffffffffffffff"},
+		{1 << 35, 8, "f80800000000"}, {1 << 42, 8, "fc040000000000"}, {1 << 49, 8, "fe02000000000000"},
+	} {
+		var w buffer
+		w.number(test.v, test.width)
+		if got := fmt.Sprintf("%x", w.Bytes()); got != test.wire {
+			t.Errorf("%d/%d: want %s, got %s", test.v, test.width, test.wire, got)
+		}
+	}
+}
+
+func fixture(t *testing.T, body string) {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	check(os.Mkdir("Data", 0755))
+	check(os.WriteFile("Data/#Item.csv", []byte(body), 0644))
+}
+func reject(t *testing.T, category string, args ...string) {
+	t.Helper()
+	defer func() {
+		v := recover()
+		m, ok := v.(M)
+		if !ok || m["category"] != category {
+			t.Fatalf("expected %s, got %v", category, v)
+		}
+	}()
+	parse(args).run()
+}
+func TestLimits(t *testing.T) {
+	for _, n := range []string{"9007199254740992", "-9007199254740992"} {
+		t.Run(n, func(t *testing.T) {
+			fixture(t, "##var,id\n##type,long\n,"+n)
+			reject(t, "data", "-d", "bin")
+			if _, err := os.Stat("Gen"); !os.IsNotExist(err) {
+				t.Fatal("invalid data wrote files")
+			}
+		})
+	}
+}
+func TestPreflight(t *testing.T) {
+	fixture(t, "##var,id\n##type,int\n,1")
+	reject(t, "output", "-d", "bin", "json", "-x", "bin.outputDataDir=out", "json.outputDataDir=out/nested")
+	if _, err := os.Stat("out"); !os.IsNotExist(err) {
+		t.Fatal("partial output")
+	}
+	check(os.Mkdir("out", 0755))
+	check(os.WriteFile("out/"+manifestFile, []byte("{\"target\":\"bin\",\"files\":{\"../manual.txt\":\"x\"}}"), 0644))
+	reject(t, "output", "-d", "bin", "-x", "outputDataDir=out")
+}
+func TestNestedNamespace(t *testing.T) {
+	fixture(t, "##var,id\n##type,int\n,1")
+	check(os.Mkdir("Data/battle", 0755))
+	check(os.Rename("Data/#Item.csv", "Data/battle/#Item.csv"))
+	parse([]string{"-c", "cs-bin", "typescript-bin"}).run()
+	for name, needle := range map[string]string{"cs-bin/battle/TbItem.cs": "namespace cfg.battle", "cs-bin/Tables.cs": "new battle.TbItem", "typescript-bin/schema.ts": "export namespace battle"} {
+		b, err := os.ReadFile(filepath.Join("Gen", "all", name))
+		check(err)
+		if !strings.Contains(string(b), needle) {
+			t.Errorf("%s missing %s", name, needle)
+		}
+	}
+}
+func TestGroups(t *testing.T) {
+	fixture(t, "##var,id,price\n##type,int,int\n##group,,s\n,1,42")
+	for target, want := range map[string]string{"client": "0101", "server": "01012a"} {
+		parse([]string{"-t", target, "-d", "bin"}).run()
+		b, err := os.ReadFile(filepath.Join("Gen", target, "bin", "tbitem.bin"))
+		check(err)
+		if fmt.Sprintf("%x", b) != want {
+			t.Errorf("%s got %x", target, b)
+		}
+	}
+	reject(t, "schema", "-g", "unknown")
+}
+
+func TestFixedOffset(t *testing.T) {
+	fixture(t, "##var,id,at\n##type,int,datetime\n,1,1990-07-01 08:00:00\n,2,2026-01-01 00:00:00")
+	for _, args := range [][]string{{"--timeZone", "UTC"}, {"--timeZone=Asia/Shanghai"}} {
+		reject(t, "cli", args...)
+	}
+	if strings.Contains(help, "--timeZone") {
+		t.Fatal("obsolete timezone option in help")
+	}
+	// China observed DST in July 1990. Fixed UTC+8 must still give midnight UTC.
+	want := time.Date(1990, 7, 1, 0, 0, 0, 0, time.UTC).Unix()
+	for _, tz := range []string{"UTC", "America/New_York"} {
+		t.Setenv("TZ", tz)
+		parse([]string{"-d", "bin", "json"}).run()
+		data, err := os.ReadFile("Gen/all/json/tbitem.json")
+		check(err)
+		if string(data) != fmt.Sprintf("[{\"id\":1,\"at\":%d},{\"id\":2,\"at\":1767196800}]", want) {
+			t.Fatalf("unexpected dates %s", data)
+		}
+		var buf buffer
+		for _, n := range []int64{2, 1, want, 2, 1767196800} {
+			buf.number(n, 8)
+		}
+		data, err = os.ReadFile("Gen/all/bin/tbitem.bin")
+		check(err)
+		if string(data) != buf.String() {
+			t.Fatalf("unexpected binary dates %x", data)
+		}
+	}
+}

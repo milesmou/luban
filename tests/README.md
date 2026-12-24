@@ -1,45 +1,41 @@
-# NativeAOT Lite tests
+# Luban 回归测试
 
-Run from the repository root with the .NET 10 SDK.
-
-## Build and unit tests
-
-```bash
-dotnet build src/Luban.sln -c Release
-dotnet test src/Luban.Tests/Luban.Tests.csproj -c Release --no-build
-```
-
-The solution contains the Lite CLI, its nine dependencies and the unit tests.
-The tests cover pipeline isolation, schema diagnostics, variant selection and safe integer limits.
-
-## End-to-end tests
-
-Install the NativeAOT build tools for the host platform, Python 3 with openpyxl, Node.js,
-TypeScript (tsc) and Godot 4. Set GODOT to the executable path if it is not on PATH.
-The integration suite has been tested with TypeScript 5.9.3 and Godot 4.5.1.
-
-```bash
-dotnet publish src/Luban/Luban.csproj -c Release -r linux-x64
-python3 tests/scripts/lazy_tables.py src/Luban/bin/Release/net10.0/linux-x64/publish/luban
-```
-
-For Windows use win-x64 and pass the published luban.exe. For Apple Silicon use osx-arm64.
-The script creates isolated CSV and XLSX fixtures, checks Schema export and strict validation,
-then runs generated C#, TypeScript, JavaScript and GDScript code. It tests eager
-and lazy loading, async requests, batch unloading, version checks, cache invalidation,
-failed reads and embedded binary decoding. It also checks CLI inspection, structured
-diagnostics, output protection, dry runs and incremental table reuse. It generates all
-9 code targets and both data targets in a single invocation. It checks legacy no-output
-options and verifies that unsupported C# targets fail before any files are written.
-It also exercises validation with no arguments, automatic input discovery, inferred data
-formats, per-target output directories and rejection of retired switches. Schema inspection
-remains available when row validation fails. Tests check single-line JSON, stdout/stderr
-separation, short and qualified names, cross-group validation, and cell positions for
-parse failures, duplicate keys, references and vertical tables.
+从仓库根目录运行。正式构建使用 Go 1.24 或更高版本。Windows 的基准测试需要 Python 3.12 和 openpyxl 3.1.5。
 
 ```powershell
-dotnet publish src/Luban/Luban.csproj -c Release -r win-x64
-python -X utf8 tests/scripts/lazy_tables.py src/Luban/bin/Release/net10.0/win-x64/publish/luban.exe
+$env:CGO_ENABLED = "0"
+go -C go mod verify
+go -C go vet ./...
+go -C go test ./...
+go -C go build -trimpath -ldflags="-s -w" -o bin/luban.exe .
+python -B -X utf8 go/regression.py go/bin/luban.exe
+./scripts/package-win.ps1
 ```
 
-The C# consumer compiles the runtime sources in `src/Luban.Tests/RuntimeSupport` alongside the generated code.
+`go/regression.py` 从文档提取 CSV，临时创建多工作表 Excel、字段边界和错误输入。它将命令输出、诊断字段、结构和数据哈希与 [固定基准](../go/baseline.json) 比较。Windows 发布任务执行这套测试。固定 UTC+8 和旧时区选项的拒绝行为由 Go 单元测试单独验证。打包脚本校验三个文件的哈希、PE 架构、帮助和版本，产物为 `go/bin/luban-win-x64.zip`。
+
+## 下游调用测试
+
+以下测试会编译并执行生成的代码，另需 .NET 10 SDK、Node.js、TypeScript 5.9 和 Godot 4.5 或更新版本。Godot 不在 PATH 时，将环境变量 `GODOT` 设为可执行文件路径。
+
+```powershell
+python -B -X utf8 tests/scripts/lazy_tables.py go/bin/luban.exe
+python -B -X utf8 tests/scripts/generated_api.py go/bin/luban.exe
+```
+
+- `lazy_tables.py` 验证 CLI、诊断、输出保护、八个代码目标、增量复用、ByteBuf、版本检查、全量与懒加载、异步加载、卸载和失败重试。
+- `generated_api.py` 编译并执行 C# Bin、System.Text.Json、TS、JS 和 GDScript 调用端，覆盖嵌套容器、三层继承、集合引用、子命名空间、单例、多索引访问和缓存失效。C# 消费端使用 [runtime/csharp/](runtime/csharp/) 中的四个运行时文件。测试脚本在临时目录创建消费端工程，测试结束后清理。构建和发布 Go 工具无需安装 .NET。
+
+## 维护固定基准
+
+[baseline.json](../go/baseline.json) 保存已审核的输入输出契约。回归脚本只读取该文件。新增用例时，在 [regression.py](../go/regression.py) 或 [compat.py](../go/compat.py) 中添加样例，独立核实预期值，再逐项更新相应基准并复查差异。禁止直接采用待测程序的输出覆盖基准。
+
+## 可选的双版本比较
+
+有另一份兼容的 Luban 可执行文件时，可以在 Windows 下执行以下命令。将第一个参数替换为实际路径。常规回归和发布无需额外的程序。
+
+```powershell
+python -B -X utf8 go/compat.py D:/tools/reference/luban.exe go/bin/luban.exe
+```
+
+脚本在临时目录中逐表比较查询和 Schema，逐字节比较 Bin 与 JSON。覆盖范围见[兼容性记录](compatibility.md)。

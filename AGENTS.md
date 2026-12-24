@@ -1,6 +1,11 @@
-# Luban NativeAOT Lite 操作规范
+# Luban 操作规范
 
 适用于查表、配表、校验及生成。使用原生单文件 `luban`，Windows 下为 `luban.exe`。
+
+## 构建与测试
+
+- 正式程序位于 [go/](go/README.md)。Windows 下从仓库根目录运行 `go -C go build -trimpath -o bin/luban.exe .`。本地使用 `go/bin/luban.exe`，发布包使用 `luban.exe`。
+- 修改生成器后运行 `go -C go test ./...` 和[兼容性测试](tests/README.md)。工具只用 Go 实现。`tests/runtime/csharp/` 仅供下游 C# 联测使用。禁止用待测程序重写 `go/baseline.json`。
 
 ## 配表流程
 
@@ -23,13 +28,14 @@ luban -t client -c typescript-bin
 
 ## 安全与命名
 
+- `datetime` 固定按 UTC+8 解析，导出 Unix 时间戳（秒），不随系统时区或夏令时变化。其他时区的时间可预先转换为 Unix 秒数，使用 `long` 填写。
 - 各目标使用独立、互不嵌套的专用输出目录，禁止指向手写源码、项目根目录或输入目录。默认自动匹配数据格式并分目录写到 `Gen/<分组目标>/<目标名>/`。自定义多目标目录使用 `-x <目标>.outputCodeDir=...` 或 `-x <目标>.outputDataDir=...`。
 - 首次迁移优先使用空目录。可追加 `--dryRun` 预览。不要修改 `.luban-manifest.json`。保留过期产物时用 `-x outputSaver.cleanUpOutputDir=false`。
 - 普通 CSV 用 `#Item.csv`，XLSX 用 Sheet 名 `Item`，对应表 `TbItem`。子目录参与命名空间，禁止中文或空格。字段转 PascalCase 后不得与所属 Bean 同名。
-- 禁用旧参数 `--conf`、`--customTemplateDir`、`-s`、`-p`、`-w`、`-l`。不得创建或编辑 `luban.conf`、`Defines/*.xml`、`__tables__.xml`。不得调用 `dotnet Luban.dll`、`Luban.Agent.dll` 或 `Luban.Mcp`。
+- 禁用旧参数 `--conf`、`--customTemplateDir`、`-s`、`-p`、`-w`、`-l`。不得创建或编辑 `luban.conf`、`Defines/*.xml`、`__tables__.xml`。直接运行单文件程序。
 
 ## 按需查阅
 
 - [Agent 使用说明](docs/Agent使用说明文档.md) 涵盖只读查询、目标配对、增量生成、版本校验、运行时加载和诊断。
 - [数据表配置说明](docs/数据表配置说明文档.md) 提供表头、类型、校验器、索引、枚举、Bean、变体和多 Sheet 示例。
-- 所有参数见 `luban --help`。诊断固定为 JSON，消息语言跟随系统。
+- 所有参数见 `luban --help`。诊断固定为 JSON，自动化按错误码和定位字段处理，避免匹配消息文本。

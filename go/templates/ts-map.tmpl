@@ -1,0 +1,14 @@
+function _readonlyMap<K, V>(source: Map<K, V>): ReadonlyMap<K, V> {
+    const view: ReadonlyMap<K, V> = {
+        get size() { return source.size },
+        get: key => source.get(key),
+        has: key => source.has(key),
+        keys: () => source.keys(),
+        values: () => source.values(),
+        entries: () => source.entries(),
+        [Symbol.iterator]: () => source.entries(),
+        forEach: (callback, thisArg) => source.forEach((row, key) => callback.call(thisArg, row, key, view)),
+    }
+    Object.freeze(view)
+    return view
+}

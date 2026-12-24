@@ -1,0 +1,1696 @@
+{
+  "args/--dataVersion ../bad": [
+    {
+      "category": "cli",
+      "code": "error.cli.argument"
+    }
+  ],
+  "args/--id 1": [
+    {
+      "category": "cli",
+      "code": "error.cli.argument"
+    }
+  ],
+  "args/--invalid": [
+    {
+      "category": "cli",
+      "code": "error.cli.argument"
+    }
+  ],
+  "args/-c schema-json -x outputFile=sub/test.json --dryRun": {
+    "changes": [
+      {
+        "action": "create",
+        "path": "Gen\\all\\schema-json\\sub\\test.json"
+      }
+    ],
+    "created": 1,
+    "deleted": 0,
+    "dryRun": true,
+    "errors": [],
+    "exitCode": 0,
+    "ok": true,
+    "reused": 0,
+    "tables": 1,
+    "unchanged": 0,
+    "updated": 0,
+    "version": 1
+  },
+  "args/-c unknown": [
+    {
+      "category": "other",
+      "code": "error.behaviour.not_exists"
+    }
+  ],
+  "args/-d bin -x dataExporter=unknown": [
+    {
+      "category": "cli",
+      "code": "error.cli.invalid_xargs"
+    }
+  ],
+  "args/-d bin -x outputDataDir=Data": [
+    {
+      "category": "runtime",
+      "code": "error.io"
+    }
+  ],
+  "args/-d bin -x outputSaver=unknown": [
+    {
+      "category": "cli",
+      "code": "error.cli.invalid_xargs"
+    }
+  ],
+  "args/-d json -x json.compact=invalid": [
+    {
+      "category": "validation",
+      "code": "error.env.invalid_bool_option"
+    }
+  ],
+  "args/-d unknown": [
+    {
+      "category": "other",
+      "code": "error.behaviour.not_exists"
+    }
+  ],
+  "args/get Test --id 1": [
+    {
+      "id": 1,
+      "val": 2
+    }
+  ],
+  "args/get Test -1": [],
+  "args/info Test": {
+    "bean": "Test",
+    "dependencies": [],
+    "dependents": [],
+    "details": {
+      "val": {
+        "comment": "Amount",
+        "tags": {
+          "tag": "v"
+        }
+      }
+    },
+    "fields": {
+      "id": "int",
+      "val": "int"
+    },
+    "file": "#Test.csv",
+    "key": "id",
+    "mode": "map",
+    "name": "TbTest"
+  },
+  "args/list --dryRun": [
+    {
+      "category": "cli",
+      "code": "error.cli.argument"
+    }
+  ],
+  "args/list -x tableImporter.tableNameFormat=Config{0}": [
+    {
+      "file": "#Test.csv",
+      "key": "id",
+      "name": "ConfigTest"
+    }
+  ],
+  "client/bin": {
+    "notice.bin": "641211289f53fe70ae5fa7317ee18ad341ac9df7242a6164d5f9b9303f475320",
+    "tbbuff.bin": "9f73012be4a2646a0847d85c4a651e2035714e4bf17cf8f9f26b5a958f966663",
+    "tbbuild.bin": "4c6cfc7986d9d855dbf6490d62948d3020d3ddc64e709dbbb15c8c1bda6fc4c6",
+    "tbbundle.bin": "b0441968104b7240d8f2adb20a76ea3aec8e12601357dc80ade70c498b3fbf60",
+    "tbevent.bin": "33df3eab792b3245197368026cefca1eb671f71c979525beaccb831a06114ce9",
+    "tbgame.bin": "822f51f5dd7f7f269bc9344b0eb6d9f290dad8eb8bcf7f89e92a78f1918d10e1",
+    "tbitem.bin": "2cd3c0909333553530c98eaf03304df52cbf35be352fae089cb776db2211f312",
+    "tblevel.bin": "15109e4274875c84fbea3d3fe584aeb63a50f28dbbe5deb8a61a3e94e9b12187",
+    "tbquest.bin": "ab1e8129497f315e5d0568081580999b96a14e884fee629dad4a3a83ab5b06a9",
+    "tbseason.bin": "0c1f63e20b6530296b1bd2aa396e8a55df20e7d706fe55f615d3f74efe4d8de4",
+    "tbshop.bin": "a86bc6e014106aed600dbdc5defaf5a3d4308fc055da5638899cbf1d2f27207d",
+    "tbstar.bin": "ffb2c1cdb9536c7448b998ddd928fc0d47b38777ddb32a401ff7f801cc2ded27",
+    "tbwave.bin": "191f63e7e5aa4139cc3809843e97231e7218eb429bec5ea1d9dfaec37bafece2",
+    "tbzone.bin": "056e1615749817e5088abb0a1156641bd2bcef034094c714b68b0a6aed44af38",
+    "tips.bin": "9c31ff1374fb7f105c30a2c6ca19fe717d6540acd332c310d9f66bf489aad8bd"
+  },
+  "client/json": {
+    "notice.json": "a06108bef3619ca53f1aa308df165d762d0fee499a3bb95d3dc1ac157195f7fd",
+    "tbbuff.json": "f1770a4de5ef94aafb6c1eb54dfb7be23a4ddce4538a3799e11155ff6ffadcdd",
+    "tbbuild.json": "54f538ad9eeaefd4ff736ce68f4247304bf00666cac3db519d1b12c50d02eeb6",
+    "tbbundle.json": "362e7495621e95eb9388bfb23dc77770174ce454e5ca7ee191f53ffa557b7f75",
+    "tbevent.json": "3982e6fbd737a08aca3fa520ecf80447c6ece177a3a43bc0bdeceb688a76add5",
+    "tbgame.json": "6c2743615f25b08c720e559dc32217ca3469a9cf58e0cd06980b30a31873e311",
+    "tbitem.json": "278120e7deac4e725654278b4d8da201152389d318b71148511d7e5e300860db",
+    "tblevel.json": "65c8e91f2a89cc7b4f82935f8d4117659288e16430992ad497d2f37ad44d22e0",
+    "tbquest.json": "a2b385359c9c14ce3139c5e8d55e630629a73f66e613adafcd52759102a6dcdb",
+    "tbseason.json": "83bc5523c773c5184a587b988260e559c6ae032a064d53d187510ef454fff0ec",
+    "tbshop.json": "cbf6c3e3598c424968077a3c93d4748de6f08a479dcfae65b7fa189a89e4d0b8",
+    "tbstar.json": "dbf48a2716ef5bf8f4cc4e10320a5c2febde78ec782e1cd1b261bf72d0291a86",
+    "tbwave.json": "1026eb56e64b9bbcd0f03b0ea2579e5ca851273c9965e0411ce731498e37ed46",
+    "tbzone.json": "b61b359b119196ee756165a8f6f9131806db054481a2de29132311ec983e6b6a",
+    "tips.json": "0810bac792291705709276191453ebc0cd98aabb4acb7c0dcccba87597dfa106"
+  },
+  "client/list": [
+    {
+      "file": "#Buff.csv",
+      "key": "id",
+      "name": "TbBuff"
+    },
+    {
+      "file": "#Build.csv",
+      "key": "id",
+      "name": "TbBuild"
+    },
+    {
+      "file": "#Bundle.csv",
+      "key": "id",
+      "name": "TbBundle"
+    },
+    {
+      "file": "#Event.csv",
+      "key": "id",
+      "name": "TbEvent"
+    },
+    {
+      "file": "#Game.csv",
+      "key": "",
+      "name": "TbGame"
+    },
+    {
+      "file": "#Item.csv",
+      "key": "id",
+      "name": "TbItem"
+    },
+    {
+      "file": "#Level.csv",
+      "key": "id",
+      "name": "TbLevel"
+    },
+    {
+      "file": "notice.csv",
+      "key": "id",
+      "name": "TbNotice"
+    },
+    {
+      "file": "#Quest.csv",
+      "key": "id",
+      "name": "TbQuest"
+    },
+    {
+      "file": "#Season.csv",
+      "key": "",
+      "name": "TbSeason"
+    },
+    {
+      "file": "#Shop.csv",
+      "key": "id",
+      "name": "TbShop"
+    },
+    {
+      "file": "#Star.csv",
+      "key": "stage+stars",
+      "name": "TbStar"
+    },
+    {
+      "file": "#Tip.csv",
+      "key": "id",
+      "name": "TbTip"
+    },
+    {
+      "file": "#Wave.csv",
+      "key": "",
+      "name": "TbWave"
+    },
+    {
+      "file": "#Zone.csv",
+      "key": "id,code",
+      "name": "TbZone"
+    }
+  ],
+  "client/schema": "1d566c39379f7416a203bcd160efd788c52adca41e5fa566364d93d27914c2ff",
+  "docs/bin": {
+    "notice.bin": "641211289f53fe70ae5fa7317ee18ad341ac9df7242a6164d5f9b9303f475320",
+    "tbbuff.bin": "9f73012be4a2646a0847d85c4a651e2035714e4bf17cf8f9f26b5a958f966663",
+    "tbbuild.bin": "4c6cfc7986d9d855dbf6490d62948d3020d3ddc64e709dbbb15c8c1bda6fc4c6",
+    "tbbundle.bin": "b0441968104b7240d8f2adb20a76ea3aec8e12601357dc80ade70c498b3fbf60",
+    "tbevent.bin": "33df3eab792b3245197368026cefca1eb671f71c979525beaccb831a06114ce9",
+    "tbgame.bin": "822f51f5dd7f7f269bc9344b0eb6d9f290dad8eb8bcf7f89e92a78f1918d10e1",
+    "tbitem.bin": "77b3f0ea352efbbfc4e79ece7b6d036b4374765598841e356c23293eeaf0d9f4",
+    "tblevel.bin": "15109e4274875c84fbea3d3fe584aeb63a50f28dbbe5deb8a61a3e94e9b12187",
+    "tbquest.bin": "ab1e8129497f315e5d0568081580999b96a14e884fee629dad4a3a83ab5b06a9",
+    "tbseason.bin": "0c1f63e20b6530296b1bd2aa396e8a55df20e7d706fe55f615d3f74efe4d8de4",
+    "tbshop.bin": "a86bc6e014106aed600dbdc5defaf5a3d4308fc055da5638899cbf1d2f27207d",
+    "tbstar.bin": "ffb2c1cdb9536c7448b998ddd928fc0d47b38777ddb32a401ff7f801cc2ded27",
+    "tbwave.bin": "191f63e7e5aa4139cc3809843e97231e7218eb429bec5ea1d9dfaec37bafece2",
+    "tbzone.bin": "056e1615749817e5088abb0a1156641bd2bcef034094c714b68b0a6aed44af38",
+    "tips.bin": "9c31ff1374fb7f105c30a2c6ca19fe717d6540acd332c310d9f66bf489aad8bd"
+  },
+  "docs/json": {
+    "notice.json": "a06108bef3619ca53f1aa308df165d762d0fee499a3bb95d3dc1ac157195f7fd",
+    "tbbuff.json": "f1770a4de5ef94aafb6c1eb54dfb7be23a4ddce4538a3799e11155ff6ffadcdd",
+    "tbbuild.json": "54f538ad9eeaefd4ff736ce68f4247304bf00666cac3db519d1b12c50d02eeb6",
+    "tbbundle.json": "362e7495621e95eb9388bfb23dc77770174ce454e5ca7ee191f53ffa557b7f75",
+    "tbevent.json": "3982e6fbd737a08aca3fa520ecf80447c6ece177a3a43bc0bdeceb688a76add5",
+    "tbgame.json": "6c2743615f25b08c720e559dc32217ca3469a9cf58e0cd06980b30a31873e311",
+    "tbitem.json": "fb0f0b43eff4f4b2f082c4ecaa3cf5ec9ab84402294a1c181f2ea9ebf7354518",
+    "tblevel.json": "65c8e91f2a89cc7b4f82935f8d4117659288e16430992ad497d2f37ad44d22e0",
+    "tbquest.json": "a2b385359c9c14ce3139c5e8d55e630629a73f66e613adafcd52759102a6dcdb",
+    "tbseason.json": "83bc5523c773c5184a587b988260e559c6ae032a064d53d187510ef454fff0ec",
+    "tbshop.json": "cbf6c3e3598c424968077a3c93d4748de6f08a479dcfae65b7fa189a89e4d0b8",
+    "tbstar.json": "dbf48a2716ef5bf8f4cc4e10320a5c2febde78ec782e1cd1b261bf72d0291a86",
+    "tbwave.json": "1026eb56e64b9bbcd0f03b0ea2579e5ca851273c9965e0411ce731498e37ed46",
+    "tbzone.json": "b61b359b119196ee756165a8f6f9131806db054481a2de29132311ec983e6b6a",
+    "tips.json": "0810bac792291705709276191453ebc0cd98aabb4acb7c0dcccba87597dfa106"
+  },
+  "docs/list": [
+    {
+      "file": "#Buff.csv",
+      "key": "id",
+      "name": "TbBuff"
+    },
+    {
+      "file": "#Build.csv",
+      "key": "id",
+      "name": "TbBuild"
+    },
+    {
+      "file": "#Bundle.csv",
+      "key": "id",
+      "name": "TbBundle"
+    },
+    {
+      "file": "#Event.csv",
+      "key": "id",
+      "name": "TbEvent"
+    },
+    {
+      "file": "#Game.csv",
+      "key": "",
+      "name": "TbGame"
+    },
+    {
+      "file": "#Item.csv",
+      "key": "id",
+      "name": "TbItem"
+    },
+    {
+      "file": "#Level.csv",
+      "key": "id",
+      "name": "TbLevel"
+    },
+    {
+      "file": "notice.csv",
+      "key": "id",
+      "name": "TbNotice"
+    },
+    {
+      "file": "#Quest.csv",
+      "key": "id",
+      "name": "TbQuest"
+    },
+    {
+      "file": "#Season.csv",
+      "key": "",
+      "name": "TbSeason"
+    },
+    {
+      "file": "#Shop.csv",
+      "key": "id",
+      "name": "TbShop"
+    },
+    {
+      "file": "#Star.csv",
+      "key": "stage+stars",
+      "name": "TbStar"
+    },
+    {
+      "file": "#Tip.csv",
+      "key": "id",
+      "name": "TbTip"
+    },
+    {
+      "file": "#Wave.csv",
+      "key": "",
+      "name": "TbWave"
+    },
+    {
+      "file": "#Zone.csv",
+      "key": "id,code",
+      "name": "TbZone"
+    }
+  ],
+  "docs/schema": "26a3cd171d1218599d1539be0944d90b8cb913d676bdc490802f74339b762324",
+  "edges/bin": {
+    "battle_tbtext.bin": "52e76c56ca573d8b752307d22e70395a9f503ffb6e2089d7661c99b1e20616cd",
+    "tbedge.bin": "0a0728f571c0c59495d42c8824969d6887d355f13fefa0d72b4791bf2c03f740",
+    "tbgold.bin": "fbf5cbe420eb114019cd809ee64d77a56e3853f4d828c0fe82c21c45abb7028e",
+    "tbsilver.bin": "0cf267c23906a913d1e4cbd7637f3760cc5be46b4c5517113d6144352f502937"
+  },
+  "edges/json": {
+    "battle_tbtext.json": "b3c8c0e61cdc55aef75299dd4d3700cb722281327f8e1a792a351c6070d8d251",
+    "tbedge.json": "5f2dee22662a10742970cc270103a584bbe449352e1684939806a8b33f2b1db6",
+    "tbgold.json": "73ee7f533363ee4ececa2e588ee72b748e9e45c113aec745a46c05c714d89126",
+    "tbsilver.json": "7f0a644ce63167575db8889707522d44256cfb8beb030d7b91602b79190de007"
+  },
+  "edges/list": [
+    {
+      "file": "#Edge.csv",
+      "key": "id",
+      "name": "TbEdge"
+    },
+    {
+      "file": "Gold@Book.xlsx",
+      "key": "id",
+      "name": "TbGold"
+    },
+    {
+      "file": "Silver@Book.xlsx",
+      "key": "id",
+      "name": "TbSilver"
+    },
+    {
+      "file": "battle/#Text.csv",
+      "key": "id",
+      "name": "battle.TbText"
+    }
+  ],
+  "edges/schema": "03e64a5a5a714c5c72973d6a86659268252b4ad3e357d74812f11d54dc792834",
+  "encoding/0": {
+    "tbtest.json": "7cb3c840b8e98891a2b3df1e4387c1e68ddb6348c3f5fcd52529c6de9fb199bb"
+  },
+  "encoding/1": {
+    "tbtest.txt": "f260439c86c9d9aeb6b4fa40eddd0b32e88cf652f28e4a3930b3e0e64039ac7d"
+  },
+  "enum/1": [
+    {
+      "category": "validation",
+      "code": "error.validator.set.not_in_set",
+      "column": 3,
+      "field": "item_type",
+      "fieldPath": "TbGear[1].item_type",
+      "row": 3,
+      "value": "RARE(2)"
+    }
+  ],
+  "enum/3": [
+    {
+      "category": "schema",
+      "code": "error.def.enum.invalid_int_value"
+    }
+  ],
+  "enum/COMMON,RARE": [
+    {
+      "id": 1,
+      "item_type": 2
+    }
+  ],
+  "enum/MISSING": [
+    {
+      "category": "schema",
+      "code": "error.def.enum.invalid_name"
+    }
+  ],
+  "enum/稀有": [
+    {
+      "id": 1,
+      "item_type": 2
+    }
+  ],
+  "excel/0.0 \"day\"": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "day",
+      "fieldPath": "{Dates}.day",
+      "row": 3,
+      "value": "46023.50001"
+    }
+  ],
+  "excel/0.00": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "day",
+      "fieldPath": "{Dates}.day",
+      "row": 3,
+      "value": "46023.50001"
+    }
+  ],
+  "excel/1904": [
+    {
+      "day": 1893556800,
+      "id": 1
+    }
+  ],
+  "excel/[$-409]mmm-yy": [
+    {
+      "day": 1767240000,
+      "id": 1
+    }
+  ],
+  "excel/[Red]0.00": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "day",
+      "fieldPath": "{Dates}.day",
+      "row": 3,
+      "value": "46023.50001"
+    }
+  ],
+  "excel/[h]:mm:ss": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "day",
+      "fieldPath": "{Dates}.day",
+      "row": 3,
+      "value": "46023.12:00:00.8640000"
+    }
+  ],
+  "excel/datetime": [
+    {
+      "day": 1767226500,
+      "flag": true,
+      "id": 1,
+      "word": " hi "
+    }
+  ],
+  "excel/hh:mm:ss": [
+    {
+      "day": 1767240000,
+      "id": 1
+    }
+  ],
+  "excel/mm-dd-yy": [
+    {
+      "day": 1767240000,
+      "id": 1
+    }
+  ],
+  "excel/mm:ss": [
+    {
+      "day": 1767240000,
+      "id": 1
+    }
+  ],
+  "excel/yyyy\"年\"m\"月\"d\"日\"": [
+    {
+      "day": 1767240000,
+      "id": 1
+    }
+  ],
+  "excel/yyyy-mm-dd": [
+    {
+      "day": 1767240000,
+      "id": 1
+    }
+  ],
+  "excel/yyyy-mm-dd hh:mm:ss.000": [
+    {
+      "day": 1767240000,
+      "id": 1
+    }
+  ],
+  "field/(list#sep=|#size=3),int/1|2": [
+    {
+      "category": "validation",
+      "code": "error.validator.size.mismatch",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "TbTest[1].value",
+      "row": 3,
+      "value": "[1,2,]"
+    }
+  ],
+  "field/(list#sep=|),int/1|2|": [
+    {
+      "id": 1,
+      "value": [
+        1,
+        2
+      ]
+    }
+  ],
+  "field/(list#sep=|),int/1||2": [
+    {
+      "id": 1,
+      "value": [
+        1,
+        2
+      ]
+    }
+  ],
+  "field/(list#size=[1, 3]#sep=|),int/1|2": [
+    {
+      "id": 1,
+      "value": [
+        1,
+        2
+      ]
+    }
+  ],
+  "field/(map#sep=|),int,string/1|x|1|y": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "1|x|1|y"
+    }
+  ],
+  "field/(map#sep=|),int,string/1|x|2|z": [
+    {
+      "id": 1,
+      "value": [
+        [
+          1,
+          "x"
+        ],
+        [
+          2,
+          "z"
+        ]
+      ]
+    }
+  ],
+  "field/(set#sep=|),int/1|1": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "1|1"
+    }
+  ],
+  "field//1": [
+    {
+      "category": "schema",
+      "code": "error.schema.title_type_missing"
+    }
+  ],
+  "field/bad/1": [
+    {
+      "category": "schema",
+      "code": "error.def.field.invalid_type"
+    },
+    {
+      "category": "runtime"
+    }
+  ],
+  "field/bool#set=true/true": [
+    {
+      "category": "validation",
+      "code": "error.validator.set.unsupported_type"
+    }
+  ],
+  "field/bool/1": [
+    {
+      "id": 1,
+      "value": true
+    }
+  ],
+  "field/bool/2": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "2"
+    }
+  ],
+  "field/bool/True": [
+    {
+      "id": 1,
+      "value": true
+    }
+  ],
+  "field/bool/no": [
+    {
+      "id": 1,
+      "value": false
+    }
+  ],
+  "field/bool/yes": [
+    {
+      "id": 1,
+      "value": true
+    }
+  ],
+  "field/byte/-1": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "-1"
+    }
+  ],
+  "field/byte/0xFF": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "0xFF"
+    }
+  ],
+  "field/datetime/0": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "0"
+    }
+  ],
+  "field/datetime/0000-01-01": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "0000-01-01"
+    }
+  ],
+  "field/datetime/2023-02-29": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "2023-02-29"
+    }
+  ],
+  "field/datetime/2024-02-29 23:59:59": [
+    {
+      "id": 1,
+      "value": 1709222399
+    }
+  ],
+  "field/datetime/2025-1-1 00:00:00.5": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "2025-1-1 00:00:00.5"
+    }
+  ],
+  "field/datetime/2025-1-1 1": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "2025-1-1 1"
+    }
+  ],
+  "field/datetime/2025-12-15 13:30": [
+    {
+      "id": 1,
+      "value": 1765776600
+    }
+  ],
+  "field/datetime/2025/01/01": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "2025/01/01"
+    }
+  ],
+  "field/datetime/2026-01-01": [
+    {
+      "id": 1,
+      "value": 1767196800
+    }
+  ],
+  "field/datetime/2026-1-1 00:00:00": [
+    {
+      "id": 1,
+      "value": 1767196800
+    }
+  ],
+  "field/datetime/44600": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "44600"
+    }
+  ],
+  "field/float#range=[0,0.1]/0.1": [
+    {
+      "id": 1,
+      "value": 0.1
+    }
+  ],
+  "field/float#set=1/1": [
+    {
+      "category": "validation",
+      "code": "error.validator.set.unsupported_type"
+    }
+  ],
+  "field/float/1.2": [
+    {
+      "id": 1,
+      "value": 1.2
+    }
+  ],
+  "field/int!/0": [
+    {
+      "category": "validation",
+      "code": "error.validator.not_default",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "TbTest[1].value",
+      "row": 3,
+      "value": "0"
+    }
+  ],
+  "field/int#range=(,5]/1": [
+    {
+      "id": 1,
+      "value": 1
+    }
+  ],
+  "field/int#range=3/1": [
+    {
+      "category": "validation",
+      "code": "error.validator.range.out_of_range",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "TbTest[1].value",
+      "row": 3,
+      "value": "1"
+    }
+  ],
+  "field/int#range=[1, 3]/2": [
+    {
+      "id": 1,
+      "value": 2
+    }
+  ],
+  "field/int#range=[1,3]/4": [
+    {
+      "category": "validation",
+      "code": "error.validator.range.out_of_range",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "TbTest[1].value",
+      "row": 3,
+      "value": "4"
+    }
+  ],
+  "field/int#range=[1,5]/abc": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "abc"
+    }
+  ],
+  "field/int#range=[1.5,3]/2": [
+    {
+      "category": "validation",
+      "code": "error.validator.range.invalid"
+    }
+  ],
+  "field/int#range=[3,]/2": [
+    {
+      "category": "validation",
+      "code": "error.validator.range.out_of_range",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "TbTest[1].value",
+      "row": 3,
+      "value": "2"
+    }
+  ],
+  "field/int#ref=TbMissing/1": [
+    {
+      "category": "validation",
+      "code": "error.validator.ref.missing"
+    }
+  ],
+  "field/int#ref=TbTest/1": [
+    {
+      "id": 1,
+      "value": 1
+    }
+  ],
+  "field/int#ref=TbTest/2": [
+    {
+      "category": "validation",
+      "code": "error.validator.ref.not_found",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "TbTest[1].value",
+      "row": 3,
+      "target": "TbTest",
+      "value": "2"
+    }
+  ],
+  "field/int#ref=TbTest?/0": [
+    {
+      "id": 1,
+      "value": 0
+    }
+  ],
+  "field/int#regex=1/1": [
+    {
+      "category": "validation",
+      "code": "error.validator.regex.unsupported_type"
+    }
+  ],
+  "field/int#set=01, 2/1": [
+    {
+      "id": 1,
+      "value": 1
+    }
+  ],
+  "field/int#set=1,2/3": [
+    {
+      "category": "validation",
+      "code": "error.validator.set.not_in_set",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "TbTest[1].value",
+      "row": 3,
+      "value": "3"
+    }
+  ],
+  "field/int#set=1.0/1": [
+    {
+      "category": "runtime"
+    }
+  ],
+  "field/int#set=1;2/2": [
+    {
+      "category": "runtime"
+    }
+  ],
+  "field/int#size=1/1": [
+    {
+      "category": "validation",
+      "code": "error.validator.size.unsupported_type"
+    }
+  ],
+  "field/int/": [
+    {
+      "id": 1,
+      "value": 0
+    }
+  ],
+  "field/int/0xff": [
+    {
+      "id": 1,
+      "value": 255
+    }
+  ],
+  "field/int/1.0": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "1.0"
+    }
+  ],
+  "field/int/null": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "null"
+    }
+  ],
+  "field/int?/": [
+    {
+      "id": 1,
+      "value": 0
+    }
+  ],
+  "field/int?/123": [
+    {
+      "id": 1,
+      "value": 123
+    }
+  ],
+  "field/int?/null": [
+    {
+      "id": 1
+    }
+  ],
+  "field/int?/~": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "~"
+    }
+  ],
+  "field/list#sep=|,int/1|2": [
+    {
+      "id": 1,
+      "value": [
+        1,
+        2
+      ]
+    }
+  ],
+  "field/list,int/1,2": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "1,2"
+    }
+  ],
+  "field/list,int/1|2": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "1|2"
+    }
+  ],
+  "field/long/9007199254740992": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "9007199254740992"
+    }
+  ],
+  "field/short/0xffff": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "0xffff"
+    }
+  ],
+  "field/string!/": [
+    {
+      "category": "validation",
+      "code": "error.validator.not_default",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "TbTest[1].value",
+      "row": 3,
+      "value": ""
+    }
+  ],
+  "field/string#foo=1/a": [
+    {
+      "id": 1,
+      "value": "a"
+    }
+  ],
+  "field/string#range=[1,2]/1": [
+    {
+      "category": "validation",
+      "code": "error.validator.range.unsupported_type"
+    }
+  ],
+  "field/string#regex=(?<=foo)bar/foobar": [
+    {
+      "id": 1,
+      "value": "foobar"
+    }
+  ],
+  "field/string#regex=[/1": [
+    {
+      "category": "schema",
+      "code": "error.def.field.invalid_type"
+    }
+  ],
+  "field/string#regex=^(?<a>ab)\\\\k<a>$/abab": [
+    {
+      "id": 1,
+      "value": "abab"
+    }
+  ],
+  "field/string#regex=^(?=a)ab$/ab": [
+    {
+      "id": 1,
+      "value": "ab"
+    }
+  ],
+  "field/string#regex=^([a-z]+)\\1$/abcabc": [
+    {
+      "category": "validation",
+      "code": "error.validator.regex.mismatch",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "TbTest[1].value",
+      "row": 3,
+      "value": "abcabc"
+    }
+  ],
+  "field/string#regex=^([a-z]+)\\\\1$/abcabc": [
+    {
+      "id": 1,
+      "value": "abcabc"
+    }
+  ],
+  "field/string#regex=^.$/🌛": [
+    {
+      "category": "validation",
+      "code": "error.validator.regex.mismatch",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "TbTest[1].value",
+      "row": 3,
+      "value": "🌛"
+    }
+  ],
+  "field/string#regex=^..$/🌛": [
+    {
+      "id": 1,
+      "value": "🌛"
+    }
+  ],
+  "field/string#regex=^[a-z]+$/1": [
+    {
+      "category": "validation",
+      "code": "error.validator.regex.mismatch",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "TbTest[1].value",
+      "row": 3,
+      "value": "1"
+    }
+  ],
+  "field/string#regex=^\\\\p{L}+$/汉字": [
+    {
+      "id": 1,
+      "value": "汉字"
+    }
+  ],
+  "field/string#regex=^🌛$/🌛": [
+    {
+      "id": 1,
+      "value": "🌛"
+    }
+  ],
+  "field/string#set=a;b/a": [
+    {
+      "category": "validation",
+      "code": "error.validator.set.not_in_set",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "TbTest[1].value",
+      "row": 3,
+      "value": "a"
+    }
+  ],
+  "field/string#size=1/a": [
+    {
+      "category": "validation",
+      "code": "error.validator.size.unsupported_type"
+    }
+  ],
+  "field/string/\"\"": [
+    {
+      "id": 1,
+      "value": ""
+    }
+  ],
+  "field/string/A中文🌛<&>": [
+    {
+      "id": 1,
+      "value": "A中文🌛<&>"
+    }
+  ],
+  "field/string/null": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "value",
+      "fieldPath": "{Test}.value",
+      "row": 3,
+      "value": "null"
+    }
+  ],
+  "field/string?/": [
+    {
+      "id": 1
+    }
+  ],
+  "field/string?/null": [
+    {
+      "id": 1
+    }
+  ],
+  "groups/hidden": {
+    "bean": "User",
+    "dependencies": [],
+    "dependents": [],
+    "details": {
+      "target": {
+        "groups": [
+          "s"
+        ]
+      }
+    },
+    "fields": {
+      "id": "int",
+      "target": "int#ref=TbTarget"
+    },
+    "file": "#User.csv",
+    "key": "id",
+    "mode": "map",
+    "name": "TbUser"
+  },
+  "groups/invalid": [
+    {
+      "category": "validation",
+      "code": "error.validator.ref.not_exported"
+    }
+  ],
+  "inheritance/Boost:2:5": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "effect",
+      "fieldPath": "{Buff}.effect",
+      "row": 3,
+      "value": "Boost:2:5"
+    }
+  ],
+  "inheritance/Heal:2:5": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "effect",
+      "fieldPath": "{Buff}.effect",
+      "row": 3,
+      "value": "Heal:2:5"
+    }
+  ],
+  "inheritance/Missing:2:5": [
+    {
+      "category": "data",
+      "code": "error.data.parse_failed",
+      "column": 3,
+      "field": "effect",
+      "fieldPath": "{Buff}.effect",
+      "row": 3,
+      "value": "Missing:2:5"
+    }
+  ],
+  "inheritance/bin": {
+    "tbbuff.bin": "20a361e6d5c8a7085b8bbd946e0cd687cf3db0eae34361b002f278107b0b829d"
+  },
+  "inheritance/json": {
+    "tbbuff.json": "57f0af336cc0259edf789ad74ae2398a9105a71c2f748889ae152cf9879afa51"
+  },
+  "inheritance/list": [
+    {
+      "file": "#Buff.csv",
+      "key": "id",
+      "name": "TbBuff"
+    }
+  ],
+  "inheritance/records": [
+    {
+      "effect": {
+        "$type": "Pulse",
+        "duration": 2,
+        "hp": 5,
+        "period": 8
+      },
+      "effects": [
+        {
+          "$type": "Pulse",
+          "duration": 2,
+          "hp": 5,
+          "period": 8
+        },
+        {
+          "$type": "Boost",
+          "duration": 3,
+          "speed": 4
+        }
+      ],
+      "healing": {
+        "$type": "Pulse",
+        "duration": 1,
+        "hp": 2,
+        "period": 3
+      },
+      "id": 1
+    }
+  ],
+  "inheritance/schema": "51d58ae0e047596e9c48665455624c78a110760a3ccb13f792082d70b30e54cc",
+  "nested/bin": "97896a05999b5530bbf9256a1f8a9f0395e72bc86788918ffc954734c6039f5b",
+  "nested/json": "7ed2398564c84783d60a630f3f405347f51095ec3cdcb5b12afc91f236465407",
+  "nested/query": [
+    {
+      "grid": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ],
+      "groups": [
+        [
+          "a",
+          [
+            1,
+            2
+          ]
+        ],
+        [
+          "b",
+          [
+            3,
+            4
+          ]
+        ]
+      ],
+      "id": 1,
+      "pairs": [
+        [
+          [
+            "a",
+            1
+          ]
+        ],
+        [
+          [
+            "b",
+            2
+          ]
+        ]
+      ]
+    }
+  ],
+  "refs/deps": {
+    "bean": "User",
+    "dependencies": [
+      "TbTarget",
+      "TbUser"
+    ],
+    "dependents": [
+      "TbUser"
+    ],
+    "fields": {
+      "id": "int",
+      "owner": "int#ref=TbTarget,TbUser"
+    },
+    "file": "#User.csv",
+    "key": "id",
+    "mode": "map",
+    "name": "TbUser"
+  },
+  "refs/union": [
+    {
+      "id": 2,
+      "owner": 1
+    },
+    {
+      "id": 3,
+      "owner": 2
+    }
+  ],
+  "schema/class/-c cs-bin --dryRun": [
+    {
+      "category": "codegen",
+      "code": "error.codegen.field_preserved_keyword"
+    }
+  ],
+  "schema/class/-c gdscript-json --dryRun": [
+    {
+      "category": "codegen",
+      "code": "error.codegen.field_preserved_keyword"
+    }
+  ],
+  "schema/class/-c javascript-bin --dryRun": [
+    {
+      "category": "codegen",
+      "code": "error.codegen.field_preserved_keyword"
+    }
+  ],
+  "schema/number/-c typescript-bin --dryRun": [
+    {
+      "category": "codegen",
+      "code": "error.codegen.field_preserved_keyword"
+    }
+  ],
+  "schema/tag/": [
+    {
+      "category": "validation",
+      "code": "error.validator.ref.type_mismatch_map_key"
+    }
+  ],
+  "schema/test/": [
+    {
+      "category": "schema",
+      "code": "error.def.field.csharp_name_conflict"
+    }
+  ],
+  "server/bin": {
+    "notice.bin": "641211289f53fe70ae5fa7317ee18ad341ac9df7242a6164d5f9b9303f475320",
+    "tbbuff.bin": "9f73012be4a2646a0847d85c4a651e2035714e4bf17cf8f9f26b5a958f966663",
+    "tbbuild.bin": "4c6cfc7986d9d855dbf6490d62948d3020d3ddc64e709dbbb15c8c1bda6fc4c6",
+    "tbbundle.bin": "b0441968104b7240d8f2adb20a76ea3aec8e12601357dc80ade70c498b3fbf60",
+    "tbevent.bin": "33df3eab792b3245197368026cefca1eb671f71c979525beaccb831a06114ce9",
+    "tbgame.bin": "822f51f5dd7f7f269bc9344b0eb6d9f290dad8eb8bcf7f89e92a78f1918d10e1",
+    "tbitem.bin": "a5cd8e8159d7da9d2beb58ad06244ee0272fb2e09f277ce08cc887546af50115",
+    "tblevel.bin": "15109e4274875c84fbea3d3fe584aeb63a50f28dbbe5deb8a61a3e94e9b12187",
+    "tbquest.bin": "ab1e8129497f315e5d0568081580999b96a14e884fee629dad4a3a83ab5b06a9",
+    "tbseason.bin": "0c1f63e20b6530296b1bd2aa396e8a55df20e7d706fe55f615d3f74efe4d8de4",
+    "tbshop.bin": "a86bc6e014106aed600dbdc5defaf5a3d4308fc055da5638899cbf1d2f27207d",
+    "tbstar.bin": "ffb2c1cdb9536c7448b998ddd928fc0d47b38777ddb32a401ff7f801cc2ded27",
+    "tbwave.bin": "191f63e7e5aa4139cc3809843e97231e7218eb429bec5ea1d9dfaec37bafece2",
+    "tbzone.bin": "056e1615749817e5088abb0a1156641bd2bcef034094c714b68b0a6aed44af38"
+  },
+  "server/json": {
+    "notice.json": "a06108bef3619ca53f1aa308df165d762d0fee499a3bb95d3dc1ac157195f7fd",
+    "tbbuff.json": "f1770a4de5ef94aafb6c1eb54dfb7be23a4ddce4538a3799e11155ff6ffadcdd",
+    "tbbuild.json": "54f538ad9eeaefd4ff736ce68f4247304bf00666cac3db519d1b12c50d02eeb6",
+    "tbbundle.json": "362e7495621e95eb9388bfb23dc77770174ce454e5ca7ee191f53ffa557b7f75",
+    "tbevent.json": "3982e6fbd737a08aca3fa520ecf80447c6ece177a3a43bc0bdeceb688a76add5",
+    "tbgame.json": "6c2743615f25b08c720e559dc32217ca3469a9cf58e0cd06980b30a31873e311",
+    "tbitem.json": "c949aa0fa6e087702ed38ecf0a4e323f98465e31af0f657635837c1853891522",
+    "tblevel.json": "65c8e91f2a89cc7b4f82935f8d4117659288e16430992ad497d2f37ad44d22e0",
+    "tbquest.json": "a2b385359c9c14ce3139c5e8d55e630629a73f66e613adafcd52759102a6dcdb",
+    "tbseason.json": "83bc5523c773c5184a587b988260e559c6ae032a064d53d187510ef454fff0ec",
+    "tbshop.json": "cbf6c3e3598c424968077a3c93d4748de6f08a479dcfae65b7fa189a89e4d0b8",
+    "tbstar.json": "dbf48a2716ef5bf8f4cc4e10320a5c2febde78ec782e1cd1b261bf72d0291a86",
+    "tbwave.json": "1026eb56e64b9bbcd0f03b0ea2579e5ca851273c9965e0411ce731498e37ed46",
+    "tbzone.json": "b61b359b119196ee756165a8f6f9131806db054481a2de29132311ec983e6b6a"
+  },
+  "server/list": [
+    {
+      "file": "#Buff.csv",
+      "key": "id",
+      "name": "TbBuff"
+    },
+    {
+      "file": "#Build.csv",
+      "key": "id",
+      "name": "TbBuild"
+    },
+    {
+      "file": "#Bundle.csv",
+      "key": "id",
+      "name": "TbBundle"
+    },
+    {
+      "file": "#Event.csv",
+      "key": "id",
+      "name": "TbEvent"
+    },
+    {
+      "file": "#Game.csv",
+      "key": "",
+      "name": "TbGame"
+    },
+    {
+      "file": "#Item.csv",
+      "key": "id",
+      "name": "TbItem"
+    },
+    {
+      "file": "#Level.csv",
+      "key": "id",
+      "name": "TbLevel"
+    },
+    {
+      "file": "notice.csv",
+      "key": "id",
+      "name": "TbNotice"
+    },
+    {
+      "file": "#Quest.csv",
+      "key": "id",
+      "name": "TbQuest"
+    },
+    {
+      "file": "#Season.csv",
+      "key": "",
+      "name": "TbSeason"
+    },
+    {
+      "file": "#Shop.csv",
+      "key": "id",
+      "name": "TbShop"
+    },
+    {
+      "file": "#Star.csv",
+      "key": "stage+stars",
+      "name": "TbStar"
+    },
+    {
+      "file": "#Wave.csv",
+      "key": "",
+      "name": "TbWave"
+    },
+    {
+      "file": "#Zone.csv",
+      "key": "id,code",
+      "name": "TbZone"
+    }
+  ],
+  "server/schema": "30d551c61791ca93d7419446cb59e72ca12ea1dddb97e140a0b685e6a20e38c0",
+  "tables/0": {
+    "bean": "Mix",
+    "dependencies": [],
+    "dependents": [],
+    "fields": {
+      "id": "int",
+      "name": "string"
+    },
+    "files": [
+      "first.csv",
+      "second.csv"
+    ],
+    "key": "id",
+    "mode": "map",
+    "name": "TbMix"
+  },
+  "tables/1": [
+    {
+      "id": 1,
+      "name": "Hi"
+    },
+    {
+      "id": 2,
+      "name": "Hey"
+    }
+  ],
+  "tables/2": [
+    {
+      "id": 2,
+      "name": "Hey"
+    }
+  ],
+  "tables/3": [
+    {
+      "id": 1,
+      "name": "Hi"
+    },
+    {
+      "id": 2,
+      "name": "Hey"
+    }
+  ],
+  "tables/4": [
+    {
+      "category": "schema",
+      "code": "error.def.table.variant_not_set"
+    }
+  ],
+  "tables/5": [
+    {
+      "category": "schema",
+      "code": "error.def.table.variant_not_in_list"
+    }
+  ],
+  "tables/6": [
+    {
+      "category": "schema",
+      "code": "error.def.table.variant_duplicate"
+    }
+  ],
+  "tables/7": [
+    {
+      "category": "schema",
+      "code": "error.def.table.variant_fallback_duplicate"
+    }
+  ],
+  "variant/bin": {
+    "notice.bin": "04fc12b7bad703d1563eb3e841f538b3921a556c5bec9a508c8f79ee01106b1e",
+    "tbbuff.bin": "9f73012be4a2646a0847d85c4a651e2035714e4bf17cf8f9f26b5a958f966663",
+    "tbbuild.bin": "4c6cfc7986d9d855dbf6490d62948d3020d3ddc64e709dbbb15c8c1bda6fc4c6",
+    "tbbundle.bin": "b0441968104b7240d8f2adb20a76ea3aec8e12601357dc80ade70c498b3fbf60",
+    "tbevent.bin": "33df3eab792b3245197368026cefca1eb671f71c979525beaccb831a06114ce9",
+    "tbgame.bin": "822f51f5dd7f7f269bc9344b0eb6d9f290dad8eb8bcf7f89e92a78f1918d10e1",
+    "tbitem.bin": "77b3f0ea352efbbfc4e79ece7b6d036b4374765598841e356c23293eeaf0d9f4",
+    "tblevel.bin": "15109e4274875c84fbea3d3fe584aeb63a50f28dbbe5deb8a61a3e94e9b12187",
+    "tbquest.bin": "ab1e8129497f315e5d0568081580999b96a14e884fee629dad4a3a83ab5b06a9",
+    "tbseason.bin": "0c1f63e20b6530296b1bd2aa396e8a55df20e7d706fe55f615d3f74efe4d8de4",
+    "tbshop.bin": "a86bc6e014106aed600dbdc5defaf5a3d4308fc055da5638899cbf1d2f27207d",
+    "tbstar.bin": "ffb2c1cdb9536c7448b998ddd928fc0d47b38777ddb32a401ff7f801cc2ded27",
+    "tbwave.bin": "191f63e7e5aa4139cc3809843e97231e7218eb429bec5ea1d9dfaec37bafece2",
+    "tbzone.bin": "056e1615749817e5088abb0a1156641bd2bcef034094c714b68b0a6aed44af38",
+    "tips.bin": "9c31ff1374fb7f105c30a2c6ca19fe717d6540acd332c310d9f66bf489aad8bd"
+  },
+  "variant/json": {
+    "notice.json": "706740ca98beaea62a4d8ef95d5842515b27be87093a77cef2cb0c28735f861d",
+    "tbbuff.json": "f1770a4de5ef94aafb6c1eb54dfb7be23a4ddce4538a3799e11155ff6ffadcdd",
+    "tbbuild.json": "54f538ad9eeaefd4ff736ce68f4247304bf00666cac3db519d1b12c50d02eeb6",
+    "tbbundle.json": "362e7495621e95eb9388bfb23dc77770174ce454e5ca7ee191f53ffa557b7f75",
+    "tbevent.json": "3982e6fbd737a08aca3fa520ecf80447c6ece177a3a43bc0bdeceb688a76add5",
+    "tbgame.json": "6c2743615f25b08c720e559dc32217ca3469a9cf58e0cd06980b30a31873e311",
+    "tbitem.json": "fb0f0b43eff4f4b2f082c4ecaa3cf5ec9ab84402294a1c181f2ea9ebf7354518",
+    "tblevel.json": "65c8e91f2a89cc7b4f82935f8d4117659288e16430992ad497d2f37ad44d22e0",
+    "tbquest.json": "a2b385359c9c14ce3139c5e8d55e630629a73f66e613adafcd52759102a6dcdb",
+    "tbseason.json": "83bc5523c773c5184a587b988260e559c6ae032a064d53d187510ef454fff0ec",
+    "tbshop.json": "cbf6c3e3598c424968077a3c93d4748de6f08a479dcfae65b7fa189a89e4d0b8",
+    "tbstar.json": "dbf48a2716ef5bf8f4cc4e10320a5c2febde78ec782e1cd1b261bf72d0291a86",
+    "tbwave.json": "1026eb56e64b9bbcd0f03b0ea2579e5ca851273c9965e0411ce731498e37ed46",
+    "tbzone.json": "b61b359b119196ee756165a8f6f9131806db054481a2de29132311ec983e6b6a",
+    "tips.json": "0810bac792291705709276191453ebc0cd98aabb4acb7c0dcccba87597dfa106"
+  },
+  "variant/list": [
+    {
+      "file": "#Buff.csv",
+      "key": "id",
+      "name": "TbBuff"
+    },
+    {
+      "file": "#Build.csv",
+      "key": "id",
+      "name": "TbBuild"
+    },
+    {
+      "file": "#Bundle.csv",
+      "key": "id",
+      "name": "TbBundle"
+    },
+    {
+      "file": "#Event.csv",
+      "key": "id",
+      "name": "TbEvent"
+    },
+    {
+      "file": "#Game.csv",
+      "key": "",
+      "name": "TbGame"
+    },
+    {
+      "file": "#Item.csv",
+      "key": "id",
+      "name": "TbItem"
+    },
+    {
+      "file": "#Level.csv",
+      "key": "id",
+      "name": "TbLevel"
+    },
+    {
+      "file": "notice_en.csv",
+      "key": "id",
+      "name": "TbNotice"
+    },
+    {
+      "file": "#Quest.csv",
+      "key": "id",
+      "name": "TbQuest"
+    },
+    {
+      "file": "#Season.csv",
+      "key": "",
+      "name": "TbSeason"
+    },
+    {
+      "file": "#Shop.csv",
+      "key": "id",
+      "name": "TbShop"
+    },
+    {
+      "file": "#Star.csv",
+      "key": "stage+stars",
+      "name": "TbStar"
+    },
+    {
+      "file": "#Tip.csv",
+      "key": "id",
+      "name": "TbTip"
+    },
+    {
+      "file": "#Wave.csv",
+      "key": "",
+      "name": "TbWave"
+    },
+    {
+      "file": "#Zone.csv",
+      "key": "id,code",
+      "name": "TbZone"
+    }
+  ],
+  "variant/schema": "9175f7c48360b288caaf1f6ed728d19f470c287facf5b6a21aa8933375170e14"
+}

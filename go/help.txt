@@ -1,0 +1,47 @@
+Luban 1.0.0 (Go: C#, TypeScript, JavaScript, GDScript | xlsx, UTF-8 csv | bin, json)
+Usage: Luban [list | info <table> | get <table> [id] | schema] [options]
+
+Quick start:
+  luban                       validate all tables, no files written
+  luban -c typescript-bin     generate TypeScript and Bin in Gen/all/
+  luban -c cs-bin gdscript-json   generate both Bin and JSON
+
+Input and inspection:
+  --dataDir <dir>             input directory (default: ./Data if present, else .)
+  -t, --target <name>         target name: all|client|server|editor|<custom> (default: all)
+  list                        list tables, input files and keys
+  info <table>                fields, constraints and dependencies
+  get <table> [id]            exported rows after strict validation
+  schema                      full schema on stdout, no files written
+  Short names are accepted when unique, e.g. luban get Item 1001.
+  JSON results go to stdout, failures to stderr. Use -v for logs on stderr.
+
+Generation (strict validation and automatic incremental export):
+  Outputs go to Gen/<target>/<code or data name>/ unless overridden.
+  Without -d, infer formats from -c. Setting only outputCodeDir keeps code-only mode.
+  --dryRun                    preview file changes without writing
+  --dataVersion <version>     generate luban.version and version checks
+  -c, --codeTarget <names>    cs-bin, cs-dotnet-json,
+                              typescript-bin, typescript-json,
+                              javascript-bin, javascript-json, gdscript-json, schema-json
+  -d, --dataTarget <names>    bin (.bin) or json (compact .json)
+  -x, --xargs <k=v>           extra args like -x outputCodeDir=... -x outputDataDir=...
+                              -x bin.fileExt=bytes changes the binary suffix to .bytes
+                              -x json.compact=false enables indented JSON
+  -v, --verbose               verbose logging
+  -h, --help                  show all options
+  --version                   print version
+
+Advanced options:
+  --listTables, --describe <table>, --query <table> [--id key]   aliases for list, info, get
+  Schema files: __tables__, __beans__, __enums__ (.csv or .xlsx) in the input directory or Defines/
+  --topModule <ns>            top module / namespace (default: cfg; pass "" for none)
+  --manager <name>            root tables manager class name (default: Tables)
+  -g, --group <groups>        override groups for current target, e.g. -g c,s
+  --defineGroup <specs>       define available groups (default: c,s,e:optional)
+  -i, --includeTag <tags>     include tag
+  -e, --excludeTag <tags>     exclude tag
+  --variant <k=v>             field/table variants
+  -o, --outputTable <names>   output table
+
+Dates: datetime uses fixed UTC+8 and exports Unix seconds.

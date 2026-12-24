@@ -1,0 +1,131 @@
+public partial class {{.Manager}}
+{
+{{if .Version}}    public const string DataVersion = {{.Version}};
+{{end}}    private sealed class CacheEntry
+    {
+        public readonly object Table;
+        public readonly System.Action<{{.Manager}}> Resolve;
+        public readonly System.Collections.Generic.HashSet<string> Users = new System.Collections.Generic.HashSet<string>();
+
+        public CacheEntry(object table, System.Action<{{.Manager}}> resolve)
+        {
+            Table = table;
+            Resolve = resolve;
+        }
+    }
+
+    private readonly System.Func<string, {{.Input}}> _loader;
+    private readonly System.Collections.Generic.Dictionary<string, CacheEntry> _cache = new System.Collections.Generic.Dictionary<string, CacheEntry>();
+    private readonly System.Collections.Generic.List<string> _pending = new System.Collections.Generic.List<string>();
+    private string _owner;
+
+{{if .Version}}    public {{.Manager}}(System.Func<string, {{.Input}}> loader, string version) : this(loader, false, version) { }
+    public {{.Manager}}(System.Func<string, {{.Input}}> loader, bool lazy, string version)
+{{else}}    public {{.Manager}}(System.Func<string, {{.Input}}> loader, bool lazy = false)
+{{end}}    {
+{{if .Version}}        if (version != DataVersion) throw new System.InvalidOperationException("Data version mismatch, expected " + DataVersion);
+{{end}}        _loader = loader;
+        if (!lazy) LoadAll();
+    }
+{{range .Tables}}    public {{.Type}} {{.Name}} => ({{.Type}})Load(nameof({{.Name}}));
+{{end}}
+    private CacheEntry Create(string name)
+    {
+        switch (name)
+        {
+{{range .Tables}}            case nameof({{.Name}}):
+            {
+                var table = new {{.Type}}(_loader({{.File}}));
+                return new CacheEntry(table, table.ResolveRef);
+            }
+{{end}}            default: throw new System.ArgumentException("Unknown table: " + name, nameof(name));
+        }
+    }
+
+    private CacheEntry Ensure(string name)
+    {
+        if (!_cache.TryGetValue(name, out var entry))
+        {
+            entry = Create(name);
+            _cache.Add(name, entry);
+            _pending.Add(name);
+        }
+        if (_owner != null) entry.Users.Add(_owner);
+        return entry;
+    }
+
+    public bool IsLoaded(string name)
+    {
+        lock (_cache) return _cache.ContainsKey(name);
+    }
+
+    public object Load(string name)
+    {
+        lock (_cache)
+        {
+            if (_owner != null) return Ensure(name).Table;
+            if (_cache.TryGetValue(name, out var entry)) return entry.Table;
+            Populate(name);
+            return _cache[name].Table;
+        }
+    }
+
+    public void LoadAll()
+    {
+        lock (_cache) Populate(null);
+    }
+
+    private void Populate(string name)
+    {
+        try
+        {
+            if (name != null) Ensure(name);
+            else
+            {
+{{range .Tables}}                Ensure(nameof({{.Name}}));
+{{end}}            }
+            // Cache before resolving. References can append more tables or point back to existing ones.
+            for (int i = 0; i < _pending.Count; ++i)
+            {
+                _owner = _pending[i];
+                _cache[_owner].Resolve(this);
+            }
+        }
+        catch
+        {
+            foreach (var key in _pending) _cache.Remove(key);
+            foreach (var entry in _cache.Values) entry.Users.ExceptWith(_pending);
+            throw;
+        }
+        finally
+        {
+            _owner = null;
+            _pending.Clear();
+        }
+    }
+
+    public bool Unload(string name)
+    {
+        lock (_cache)
+        {
+            if (!_cache.ContainsKey(name)) return false;
+            var removed = new System.Collections.Generic.HashSet<string>();
+            var queue = new System.Collections.Generic.Queue<string>();
+            queue.Enqueue(name);
+            while (queue.Count != 0)
+            {
+                string key = queue.Dequeue();
+                if (!removed.Add(key)) continue;
+                foreach (var user in _cache[key].Users) queue.Enqueue(user);
+                _cache.Remove(key);
+            }
+            foreach (var entry in _cache.Values) entry.Users.ExceptWith(removed);
+            return true;
+        }
+    }
+
+    public void UnloadAll()
+    {
+        lock (_cache) _cache.Clear();
+    }
+}

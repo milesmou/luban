@@ -1,0 +1,38 @@
+class {{.Manager}}:
+{{if .Version}}    const DATA_VERSION = {{.Version}}
+    static func check_version(version: String) -> bool:
+        return version == DATA_VERSION
+{{end}}    var _loader: Callable
+    var _cache: Dictionary = {}
+{{range .Tables}}    var {{.Prop}}: {{.Type}}:
+        get: return load_table("{{.Name}}")
+{{end}}
+    func _init(loader: Callable, lazy: bool = false) -> void:
+        _loader = loader
+        if not lazy:
+            load_all()
+
+    func is_loaded(table_name: String) -> bool:
+        return _cache.has(table_name)
+
+    func load_table(table_name: String):
+        if _cache.has(table_name):
+            return _cache[table_name]
+        match table_name:
+{{range .Tables}}            "{{.Name}}":
+                _cache[table_name] = {{.Type}}.new(_loader.call({{.File}}))
+{{end}}            _:
+                push_error("Unknown table: " + table_name)
+                return null
+        return _cache[table_name]
+
+    func unload(table_name: String) -> bool:
+        return _cache.erase(table_name)
+
+    func unload_all() -> void:
+        _cache.clear()
+
+    func load_all() -> void:
+{{range .Tables}}        load_table("{{.Name}}")
+{{else}}        pass
+{{end}}

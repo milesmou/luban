@@ -1,4 +1,4 @@
-name: Release NativeAOT
+name: Release Go
 
 on:
   push:
@@ -14,42 +14,57 @@ permissions:
   contents: read
 
 jobs:
+  compile:
+    name: Cross-compile Windows x64
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: 'stable'
+          cache-dependency-path: go/go.sum
+      - name: Verify Go module and build
+        working-directory: go
+        run: |
+          go mod verify
+          go vet ./...
+          go test ./...
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin/luban.exe .
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows-executable
+          path: go/bin/luban.exe
+          if-no-files-found: error
+          retention-days: 1
+
   build:
-    name: Build Windows x64
+    name: Test and package Windows x64
+    needs: compile
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/download-artifact@v7
         with:
-          dotnet-version: '10.0.x'
-
-      - name: Publish NativeAOT
-        run: dotnet publish src/Luban/Luban.csproj -c Release -r win-x64 -p:PublishAot=true -o publish
-
+          name: windows-executable
+          path: go/bin
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Compare the Windows executable with the C# baseline
+        run: |
+          python -m pip install openpyxl==3.1.5
+          python -B -X utf8 go/regression.py go/bin/luban.exe
       - name: Package and verify Windows x64
         shell: pwsh
-        run: |
-          $files = 'luban.exe', 'Agent使用说明文档.md', '数据表配置说明文档.md'
-          $paths = $files | ForEach-Object { Join-Path publish $_ }
-          Compress-Archive -LiteralPath $paths -DestinationPath luban-win-x64.zip
-          Expand-Archive -LiteralPath luban-win-x64.zip -DestinationPath verify
-          foreach ($name in $files) {
-            $source = if ($name -eq 'luban.exe') { 'publish' } else { 'docs' }
-            if ((Get-FileHash "$source/$name").Hash -ne (Get-FileHash "verify/$name").Hash) {
-              throw "Archive mismatch: $name"
-            }
-          }
-          $exe = [IO.File]::ReadAllBytes((Resolve-Path 'verify/luban.exe').Path)
-          $pe = [BitConverter]::ToInt32($exe, 0x3c)
-          if ([BitConverter]::ToUInt32($exe, $pe) -ne 0x4550 -or
-              [BitConverter]::ToUInt16($exe, $pe + 4) -ne 0x8664) {
-            throw 'Expected a Windows x64 executable'
-          }
-          Set-Location verify
-          ./luban.exe --help
+        run: ./scripts/package-win.ps1 -Destination ./luban-win-x64.zip
 
       - uses: actions/upload-artifact@v6
         with:

@@ -1,0 +1,133 @@
+export class {{.Manager}} {
+{{if .Version}}    static get dataVersion() { return {{.Version}}; }
+{{end}}{{range .Tables}}    get {{.Name}}() { return this.load('{{.Name}}'); }
+{{end}}    constructor(loader, lazy = false{{if .Version}}, version{{end}}) {
+        this._loader = loader;
+{{if .Version}}        if (version !== {{.Manager}}.dataVersion) throw new Error('Data version mismatch, expected ' + {{.Manager}}.dataVersion);
+{{end}}        this._requests = new Map();
+        this._ready = new Map();
+        this._batches = new Set();
+        this._cache = new Map();
+        this._pending = [];
+        if (!lazy) this.loadAll();
+    }
+
+    static createAsync(loader{{if .Version}}, version{{end}}) {
+        const tables = new {{.Manager}}(() => { throw new Error('Use loadAsync before accessing this table'); }, true{{if .Version}}, version{{end}});
+        tables._asyncLoader = loader;
+        return tables;
+    }
+
+    _source(name) {
+        switch (name) {
+{{range .Tables}}            case '{{.Name}}': return { file: {{.File}}, refs: [{{.Refs}}] };
+{{end}}            default: throw new Error('Unknown table: ' + name);
+        }
+    }
+
+    async loadManyAsync(names) {
+        const keys = new Set(names);
+        keys.forEach(key => this._source(key).refs.forEach(ref => keys.add(ref)));
+        if (!this._asyncLoader) return names.map(key => this.load(key));
+        const loader = this._asyncLoader;
+        this._batches.add(keys);
+        try {
+            const missing = Array.from(keys).filter(key => !this.isLoaded(key));
+            const values = await Promise.all(missing.map(key => {
+                let request = this._requests.get(key);
+                if (!request) {
+                    request = Promise.resolve().then(() => loader(this._source(key).file));
+                    this._requests.set(key, request);
+                }
+                return request;
+            }));
+            if (!this._batches.has(keys)) throw new Error('Table load cancelled');
+            // A concurrent batch may already have consumed a shared {{.Input}}.
+            missing.forEach((key, i) => {
+                if (!this.isLoaded(key)) this._ready.set(key, values[i]);
+                this._requests.delete(key);
+            });
+            this._populate(Array.from(keys));
+            return names.map(key => this.load(key));
+        } finally {
+            this._ready.clear();
+            this._batches.delete(keys);
+            keys.forEach(key => {
+                if (!Array.from(this._batches).some(batch => batch.has(key))) this._requests.delete(key);
+            });
+        }
+    }
+    async loadAsync(name) { return (await this.loadManyAsync([name]))[0]; }
+    async reloadAsync(name) { this.unload(name); return this.loadAsync(name); }
+
+    unloadMany(names) {
+        for (const name of names) this.unload(name);
+    }
+
+    _create(name) {
+        const value = this._ready.has(name) ? this._ready.get(name) : this._loader(this._source(name).file);
+        switch (name) {
+{{range .Tables}}            case '{{.Name}}': return new {{.Type}}(value);
+{{end}}            default: throw new Error('Unknown table: ' + name);
+        }
+    }
+
+    _ensure(name) {
+        let entry = this._cache.get(name);
+        if (!entry) {
+            entry = { table: this._create(name), users: new Set() };
+            this._cache.set(name, entry);
+            this._pending.push(name);
+        }
+        if (this._owner !== undefined) entry.users.add(this._owner);
+        return entry.table;
+    }
+
+    isLoaded(name) { return this._cache.has(name); }
+    load(name) {
+        if (this._owner !== undefined) return this._ensure(name);
+        if (!this._cache.has(name)) this._populate([name]);
+        return this._cache.get(name).table;
+    }
+
+    loadAll() { this._populate(); }
+
+    _populate(names) {
+        try {
+            if (names !== undefined) names.forEach(key => this._ensure(key));
+            else {
+{{range .Tables}}                this._ensure('{{.Name}}');
+{{end}}            }
+            // References can grow the queue. Cache first so cycles reuse the same instances.
+            for (let i = 0; i < this._pending.length; ++i) {
+                const key = this._pending[i];
+                this._owner = key;
+                this._cache.get(key).table.resolve(this);
+            }
+        } catch (error) {
+            for (const key of this._pending) this._cache.delete(key);
+            this._cache.forEach(entry => {
+                for (const key of this._pending) entry.users.delete(key);
+            });
+            throw error;
+        } finally {
+            this._owner = undefined;
+            this._pending.length = 0;
+        }
+    }
+
+    unload(name) {
+        this._batches.forEach(batch => { if (batch.has(name)) this._batches.delete(batch); });
+        this._requests.delete(name);
+        if (!this._cache.has(name)) return false;
+        const removed = new Set([name]);
+        removed.forEach(key => {
+            this._cache.get(key).users.forEach(user => removed.add(user));
+            this._cache.delete(key);
+        });
+        this._cache.forEach(entry => removed.forEach(key => entry.users.delete(key)));
+        return true;
+    }
+
+    unloadAll() { this._batches.clear(); this._requests.clear(); this._cache.clear(); }
+}
