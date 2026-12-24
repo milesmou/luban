@@ -14,7 +14,7 @@
 | JSON | 逐字节核对文档和边界数据。额外校验缩进、换行、扩展名、UTF-16 与补充平面字符 |
 | 生成代码 | `code.go`、`csharp.go`、`godot.go`、`templates/`。覆盖七个目标的文件生成及保留字校验，使用调用方检查引用、索引、版本、懒加载和小游戏异步加载 |
 | 输出与增量 | `output.go`。验证空跑、重叠路径、过期清理、编辑保护、变更前复查、局部输出、增量复用和禁用输出 |
-| 构建与发布 | `release.yml` 在 Linux 交叉编译 Windows x64 和 macOS arm64。两个平台分别测试同一个 `luban.zip`，Windows 另运行固定回归 |
+| 构建与发布 | `release.yml` 在 Linux 交叉编译 Windows x64 和 macOS arm64。Linux 检查归档内容、架构与权限，Windows 解压 `luban.zip` 并运行固定回归 |
 
 ## 测试证据
 

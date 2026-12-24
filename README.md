@@ -159,7 +159,7 @@ python -X utf8 scripts/package.py
 
 ## GitHub Actions 发布
 
-**Release Go** 在 Linux 上交叉编译两个平台的程序，并生成一个 `luban.zip`。压缩包根目录包含 Windows x64 程序 `luban.exe`、macOS arm64 程序 `luban`、`Agent使用说明文档.md` 和 `数据表配置说明文档.md`。Windows 和 macOS 分别解压同一份 ZIP 并运行程序，检查全部通过后再发布。
+**Release Go** 在 Linux 上交叉编译两个平台的程序，并生成一个 `luban.zip`。压缩包根目录包含 Windows x64 程序 `luban.exe`、macOS arm64 程序 `luban`、`Agent使用说明文档.md` 和 `数据表配置说明文档.md`。Linux 打包时检查程序架构和执行权限。Windows 解压后运行回归测试，通过后发布，无需 macOS 运行器。
 
 - 推送以 `v` 开头的标签（如 `v1.0.1`）会自动发布到 GitHub Releases。
 - 手动运行时，留空 `release_tag` 仅生成 Actions 构建产物。填写已有的 `v` 开头标签可重新构建并发布该标签。

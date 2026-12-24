@@ -11,7 +11,7 @@ python -X utf8 scripts/package.py
 python -B -X utf8 go/regression.py go/bin/luban.exe
 ```
 
-`go/regression.py` 从文档提取 CSV，临时创建多工作表 Excel、字段边界和错误输入。它将命令输出、诊断字段、结构和数据哈希与 [固定基准](../go/baseline.json) 比较。Windows 发布任务执行这套测试。固定 UTC+8 和旧时区选项的拒绝行为由 Go 单元测试单独验证。打包脚本生成 `go/bin/luban.zip`，逐字节核对两个程序和两份文档，并检查 PE x64、Mach-O arm64 和执行权限。工作流分别在 Windows 和 macOS 上解压，运行帮助及版本命令。Windows 回归测试使用解压后的程序。
+`go/regression.py` 从文档提取 CSV，临时创建多工作表 Excel、字段边界和错误输入。它将命令输出、诊断字段、结构和数据哈希与 [固定基准](../go/baseline.json) 比较。Windows 发布任务执行这套测试。固定 UTC+8 和旧时区选项的拒绝行为由 Go 单元测试单独验证。打包脚本生成 `go/bin/luban.zip`，逐字节核对两个程序和两份文档，并检查 PE x64、Mach-O arm64 和执行权限。仅在 Windows 上解压并运行帮助、版本命令和固定回归测试。
 
 ## 下游调用测试
 

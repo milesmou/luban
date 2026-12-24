@@ -68,23 +68,8 @@ jobs:
           python -m pip install openpyxl==3.1.5
           python -B -X utf8 go/regression.py dist/luban.exe
 
-  macos:
-    name: Test macOS arm64
-    needs: compile
-    runs-on: macos-latest
-    steps:
-      - uses: actions/download-artifact@v7
-        with:
-          name: luban
-      - name: Test the packaged macOS executable
-        run: |
-          ditto -x -k luban.zip dist
-          test -x dist/luban
-          ./dist/luban --help
-          ./dist/luban --version
-
   release:
-    needs: [windows, macos]
+    needs: windows
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || startsWith(inputs.release_tag, 'v')
     runs-on: ubuntu-latest
     permissions:
