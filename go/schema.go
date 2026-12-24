@@ -472,7 +472,7 @@ func (p *project) schema() {
 			v = v[2:]
 		}
 		tb := strings.ReplaceAll(fmtName, "{0}", v)
-		beanName := strings.ReplaceAll(p.x("tableImporter", "valueTypeNameFormat", "{0}"), "{0}", v)
+		beanName := strings.ReplaceAll(p.x("tableImporter", "valueTypeNameFormat", "T{0}"), "{0}", v)
 		p.addTable(s, s, join(namespace, tb), join(namespace, beanName), c, map[string]string{}, true)
 	}
 	done := map[string]bool{}

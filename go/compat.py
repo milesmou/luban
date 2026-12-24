@@ -91,7 +91,7 @@ def edge_files(folder):
 
 def compare(exes, root, options):
     def both(*args):
-        left, right = [run(exe, root, *args, *options) for exe in exes]
+        left, right = [run(exe, root, *args, *options, "-x", "valueTypeNameFormat={0}") for exe in exes]
         if args and args[0] == "info":
             # Older clients lack these additive fields. Verify new entries against
             # the already compared schema, and still compare every original field.

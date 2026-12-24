@@ -66,7 +66,7 @@ if (buff.Effect is not cfg.Pulse { Duration: 2, Hp: 5, Period: 8 } ||
 var nested = tables.TbNested[1];
 if (nested.Grid[1][1] != 4 || nested.Groups["b"][0] != 3 || nested.Pairs[0]["a"] != 1)
     throw new Exception("nested container mismatch");
-cfg.battle.Target target = tables.TbTarget.Get(2);
+cfg.battle.TTarget target = tables.TbTarget.Get(2);
 if (row.Items_Ref[1] != target || row.ArrayItems_Ref[1] != target ||
     !row.SetItems_Ref.Contains(target) || row.ByName_Ref["hey"] != target ||
     tables.TbZone.GetByCode("east").Id != 1 || tables.TbGlobal.Data.Target_Ref.Tag != "Hi")
@@ -81,7 +81,7 @@ def scripts():
     write("Gen/all/ts/check.ts", """
 import { Tables, battle } from "./schema"
 export function api(t: Tables) {
-    const target: battle.Target | undefined = t.TbGlobal.target_ref
+    const target: battle.TTarget | undefined = t.TbGlobal.target_ref
     const ids: Set<number> = t.TbOther.get(1)!.setItems
     return [target, ids, t.TbZone.getByCode("east")]
 }
@@ -94,7 +94,7 @@ import fs from "node:fs";
 for (const lang of ["js","ts"]) {
     const api = await import("./Gen/all/"+lang+"/schema.js");
     const tables = new api.Tables(f => new api.ByteBuf(fs.readFileSync("Gen/all/bin/"+f+".bin")));
-    assert(tables.TbGlobal.target_ref instanceof (lang === "js" ? api.BattleTarget : api.battle.Target));
+    assert(tables.TbGlobal.target_ref instanceof (lang === "js" ? api.BattleTTarget : api.battle.TTarget));
     const buff = tables.TbBuff.get(1);
     assert(buff.effect instanceof api.Pulse && buff.effect instanceof api.Heal);
     assert.deepEqual([buff.effect.duration, buff.effect.hp, buff.effect.period], [2,5,8]);
@@ -121,7 +121,7 @@ func read(name):
     return SchemaFile.ByteBuf.new(FileAccess.get_file_as_bytes("res://Gen/all/bin/%s.bin" % name))
 func _initialize():
     var tables = SchemaFile.CfgTables.new(read)
-    assert(tables.tbTarget.get_item(1) is SchemaFile.BattleTarget)
+    assert(tables.tbTarget.get_item(1) is SchemaFile.BattleTTarget)
     assert(tables.tbZone.get_item_by_code("east").id == 1)
     assert(tables.tbZone.get_id_data_map()[1].code == "east")
     var first = tables.tbScalar.get_item(1)

@@ -45,11 +45,13 @@ def check_agent(exe):
         (sample / "Data" / "#Level.csv").write_bytes((data / "#Level.csv").read_bytes())
         selected = ["--dataDir", "Sample/Data"]
         level = call("info", "Level", *selected)
+        assert level["bean"] == "TLevel"
         assert level["name"] == "TbLevel" and level["key"] == "id" and level["fields"]["exp"] == "int"
         assert call("get", "Level", "2", *selected) == [{"id": 2, "exp": 250}]
         stats = call("-c", "cs", *selected, "-x", "outputCodeDir=Sample/Gen/all/cs",
                      "outputDataDir=Sample/Gen/all/bin")
         assert stats["tables"] == 1 and stats["records"] == 2
+        assert (sample / "Gen/all/cs/TLevel.cs").is_file()
         assert (sample / "Gen/all/cs/TbLevel.cs").is_file()
         assert (sample / "Gen/all/bin/tblevel.bin").is_file()
         preview = call("-t", "client", "-c", "ts", "--dryRun")
@@ -172,7 +174,7 @@ def check_agent(exe):
         plan.append([None] * 6 + [999])
         skill = book.create_sheet("SkillType")
         skill.append(["##type", "int"])
-        skill.append(["##var", "skill_type"])
+        skill.append(["##var", "t_skill_type"])
         skill.append([None, 1])
         book.save(legacy / "Plans.xlsx")
         assert call(*options)["records"] == 4
@@ -184,6 +186,7 @@ def check_agent(exe):
         assert (root / "ExcelBin/tbplan.bin").read_bytes() == bytes([2, 1, 2, 2, 3, 7, 5, 0, 2, 3, 0])
         assert call(*options, "-c", "cs", "--dryRun")["tables"] == 3
         assert failure(*options, "-c", "cs", "--fieldNaming", "PascalCase", "--dryRun")["code"] == "error.def.field.csharp_name_conflict"
+        assert call("info", "Plan", *options)["bean"] == "Plan"
         plan["F4"] = 3
         book.save(legacy / "Plans.xlsx")
         assert failure(*options)["row"] == 4
@@ -191,6 +194,20 @@ def check_agent(exe):
         book.save(legacy / "Plans.xlsx")
         assert failure(*options)["column"] == 6
         book.close()
+        records = root / "Records"
+        (records / "battle").mkdir(parents=True)
+        (records / "#Guide.csv").write_text("##var,id\n##type,int\n,1\n", encoding="utf8")
+        chapter = records / "battle/#TbChapter.csv"
+        chapter.write_text("##var,id,title,title@en\n##type,int,string,string\n,1,序章,Intro\n", encoding="utf8")
+        scope = ["--dataDir", "Records"]
+        schema = call("schema", *scope)
+        assert {t["fullName"]: t["valueType"] for t in schema["tables"]} == {
+            "TbGuide": "TGuide", "battle.TbChapter": "battle.TChapter"}
+        assert call("get", "battle.Chapter", *scope, "--variant", "battle.TChapter.title=en")[0]["title"] == "Intro"
+        assert call("info", "Guide", *scope, "-x", "valueTypeNameFormat=Row{0}")["bean"] == "RowGuide"
+        chapter.write_text("##var,id\n##type,int\n,bad\n", encoding="utf8")
+        assert failure("get", "battle.Chapter", *scope)["fieldPath"].endswith("TChapter}.id")
+
         names = root / "Names"
         names.mkdir()
         source = names / "#Entry.csv"

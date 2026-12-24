@@ -121,7 +121,7 @@ def check_agent():
     assert not json.loads(invoke("get", "Item", "2"))
     schema = json.loads(invoke("schema"))
     assert {t["name"] for t in schema["tables"]} == {t["name"] for t in tables}
-    item = next(b for b in schema["beans"] if b["name"] == "Item")
+    item = next(b for b in schema["beans"] if b["name"] == "TItem")
     assert [(f["name"], f["type"]) for f in item["fields"]] == [("id", "int"), ("price", "int")]
     for ns in ["blue", "red"]:
         write(f"Names/{ns}/#Item.csv", "##var,id\n##type,int\n,1\n")

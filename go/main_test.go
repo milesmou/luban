@@ -157,5 +157,5 @@ func TestRemovedJSONTargets(t *testing.T) {
 func TestGodotByteBufConflict(t *testing.T) {
 	fixture(t, "##var,id\n##type,int\n,1\n")
 	check(os.Rename("Data/#Item.csv", "Data/#ByteBuf.csv"))
-	reject(t, "codegen", "-c", "gd")
+	reject(t, "codegen", "-c", "gd", "-x", "valueTypeNameFormat={0}")
 }

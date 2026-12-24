@@ -82,6 +82,8 @@ C#、TypeScript、JavaScript、GDScript 分别使用 `-c cs`、`-c ts`、`-c js`
 luban -c cs -x bin.fileExt=bytes -x outputCodeDir=Gen/Bytes/Code -x outputDataDir=Gen/Bytes/Data
 ```
 
+自动导入时，表管理类默认使用 `Tb{0}`，数据记录类默认使用 `T{0}`。例如，`Data/#Guide.csv` 和 `Data/#Chapter.csv` 对应 `TbGuide` / `TGuide` 和 `TbChapter` / `TChapter`。执行 `luban info Guide Chapter`，核对返回的 `name` 和 `bean`。若查不到表，先用 `luban list` 核对目录和命名空间。引用目标使用表名，字段变体使用记录类名，如 `--variant TGuide.title=en`。使用 `-x tableNameFormat=Tb{0} valueTypeNameFormat=Row{0}` 可自定义自动导入格式。`__tables__` 中显式声明的名称保持原样。
+
 用 `--topModule` 设置命名空间，用 `--manager` 设置管理类名。
 
 <a id="field-naming"></a>

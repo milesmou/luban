@@ -49,8 +49,12 @@ CASES = [
 ]
 
 
+# The immutable baseline uses unprefixed record names in schema, info and diagnostics.
+BASELINE_NAMES = ("-x", "valueTypeNameFormat={0}")
+
+
 def probe(exe, root, *args):
-    result = subprocess.run([exe, *args], cwd=root, capture_output=True, timeout=20)
+    result = subprocess.run([exe, *args, *BASELINE_NAMES], cwd=root, capture_output=True, timeout=20)
     if not result.returncode:
         assert not result.stderr, result
         return json.loads(result.stdout)
@@ -76,8 +80,10 @@ def fixtures(exe, root):
         data = work / "Data"
         data.mkdir(parents=True)
         setup(data)
-        schema = run(exe, work, "schema", *args)
+        schema = run(exe, work, "schema", *args, *BASELINE_NAMES)
         yield label + "/schema", digest(json.dumps(schema, sort_keys=True).encode())
+        if label == "edges":
+            args = ["--variant", "battle.TText.title=en"]
         yield label + "/list", run(exe, work, "list", *args)
         run(exe, work, "-d", "bin", *args)
         files = (work / "Gen" / schema["target"] / "bin").glob("*.bin")
