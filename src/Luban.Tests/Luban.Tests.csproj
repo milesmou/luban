@@ -29,9 +29,8 @@
         <ProjectReference Include="..\Luban.Core\Luban.Core.csproj" />
     </ItemGroup>
 
-    <!-- The legacy integration harness targets the template-based CLI.
-         The NativeAOT integration suite runs tests/scripts/lazy_tables.py. -->
+    <!-- Compiled separately with generated code by tests/scripts/lazy_tables.py. -->
     <ItemGroup>
-        <Compile Remove="Helpers/**/*.cs;Integration/**/*.cs;RuntimeSupport/**/*.cs" />
+        <Compile Remove="RuntimeSupport/**/*.cs" />
     </ItemGroup>
 </Project>

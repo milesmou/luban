@@ -26,7 +26,7 @@ public class LubanConfig
 {
     public string ConfigFileName { get; set; }
 
-    /// <summary>Directory containing luban.conf; used to relativize schema source paths.</summary>
+    /// <summary>Base directory used to relativize schema source paths.</summary>
     public string ConfigDir { get; set; }
 
     public List<RawGroup> Groups { get; set; }

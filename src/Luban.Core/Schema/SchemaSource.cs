@@ -25,7 +25,7 @@ namespace Luban.Schema;
 
 /// <summary>
 /// Where a schema type (table/bean/enum) was defined.
-/// <see cref="File"/> is relative to the luban.conf directory when possible.
+/// <see cref="File"/> is relative to the data directory when possible.
 /// <see cref="Sheet"/> is set only for Excel/CSV-style definitions.
 /// </summary>
 public sealed class SchemaSource

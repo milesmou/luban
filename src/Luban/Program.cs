@@ -565,7 +565,7 @@ internal static class Program
             Luban {{ToolVersion}} (NativeAOT Lite: C#, TypeScript, JavaScript, GDScript | xlsx, UTF-8 csv | bin, json)
             Usage: Luban [options]
 
-            Config & Schema (no luban.conf required):
+            Config & Schema:
               --dataDir <dir>             input data directory (default: .)
               -t, --target <name>         target name: all|client|server|editor|<custom> (default: all)
               --topModule <ns>            top module / namespace (default: cfg; pass "" for none)

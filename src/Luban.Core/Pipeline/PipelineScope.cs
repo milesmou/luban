@@ -24,9 +24,7 @@ using Luban.CodeTarget;
 using Luban.CustomBehaviour;
 using Luban.DataLoader;
 using Luban.DataTarget;
-using Luban.L10N;
 using Luban.OutputSaver;
-using Luban.PostProcess;
 using Luban.Schema;
 using Luban.Validator;
 
@@ -98,11 +96,7 @@ public sealed class PipelineScope : IDisposable
 
     public OutputSaverManager OutputSavers { get; }
 
-    public PostProcessManager PostProcesses { get; }
-
     public PipelineManager Pipelines { get; }
-
-    public L10NManager L10N { get; }
 
     public ValidatorManager Validators { get; }
 
@@ -116,9 +110,7 @@ public sealed class PipelineScope : IDisposable
         DataTargets = new DataTargetManager();
         DataLoaders = new DataLoaderManager();
         OutputSavers = new OutputSaverManager();
-        PostProcesses = new PostProcessManager();
         Pipelines = new PipelineManager();
-        L10N = new L10NManager();
         Validators = new ValidatorManager();
     }
 
@@ -187,13 +179,11 @@ public sealed class PipelineScope : IDisposable
         Schema.Init();
         CodeFormat.Init();
         CodeTargets.Init();
-        PostProcesses.Init();
         OutputSavers.Init();
         DataLoaders.Init();
         Validators.Init();
         DataTargets.Init();
         Pipelines.Init();
-        L10N.Init();
         CustomBehaviour.Init();
 
         RegisterCoreBehaviours();

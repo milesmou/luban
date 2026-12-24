@@ -22,7 +22,6 @@ using Luban.CodeTarget;
 using Luban.DataTarget;
 using Luban.Defs;
 using Luban.OutputSaver;
-using Luban.PostProcess;
 using Luban.RawDefs;
 using Luban.Schema;
 using Luban.Validator;
@@ -88,7 +87,6 @@ public class DefaultPipeline : IPipeline
     {
         _genCtx.LoadDatas();
         DoValidate();
-        ProcessL10N();
     }
 
     protected void DoValidate()
@@ -97,14 +95,6 @@ public class DefaultPipeline : IPipeline
         var v = new DataValidatorContext(_defAssembly);
         v.ValidateTables(_genCtx.Tables);
         s_logger.Info("validation end");
-    }
-
-    protected void ProcessL10N()
-    {
-        if (_genCtx.TextProvider != null)
-        {
-            _genCtx.TextProvider.ProcessDatas();
-        }
     }
 
     protected void ProcessTargets()
@@ -147,21 +137,8 @@ public class DefaultPipeline : IPipeline
         codeTarget.ValidateDefinition(_genCtx);
         codeTarget.Handle(_genCtx, outputManifest);
 
-        outputManifest = PostProcess(BuiltinOptionNames.CodePostprocess, outputManifest);
         Save(outputManifest);
         s_logger.Info("process code target:{} end", name);
-    }
-
-    protected OutputFileManifest PostProcess(string familyName, OutputFileManifest manifest)
-    {
-        string name = manifest.TargetName;
-        if (EnvManager.Current.TryGetOption(name, familyName, true, out string postProcessName))
-        {
-            var newManifest = new OutputFileManifest(name, manifest.OutputType);
-            PostProcessManager.Ins.GetPostProcess(postProcessName).PostProcess(manifest, newManifest);
-            return newManifest;
-        }
-        return manifest;
     }
 
     protected void ProcessDataTarget(string name, IDataExporter mission, IDataTarget dataTarget)
@@ -170,8 +147,7 @@ public class DefaultPipeline : IPipeline
         var outputManifest = new OutputFileManifest(name, OutputType.Data);
         mission.Handle(_genCtx, dataTarget, outputManifest);
 
-        var newManifest = PostProcess(BuiltinOptionNames.DataPostprocess, outputManifest);
-        Save(newManifest);
+        Save(outputManifest);
         s_logger.Info("process data target:{} end", name);
     }
 

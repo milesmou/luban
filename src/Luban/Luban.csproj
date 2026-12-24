@@ -50,13 +50,6 @@
     </PropertyGroup>
 
     <ItemGroup>
-      <Compile Remove="Plugin\**" />
-      <Compile Remove="Utils\DirectoryWatcher.cs" />
-      <EmbeddedResource Remove="Plugin\**" />
-      <None Remove="Plugin\**" />
-    </ItemGroup>
-
-    <ItemGroup>
       <Content Include="..\..\docs\Agent使用说明文档.md;..\..\docs\数据表配置说明文档.md" Link="%(Filename)%(Extension)">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>

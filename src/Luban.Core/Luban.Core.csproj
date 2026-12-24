@@ -41,16 +41,6 @@
     </PropertyGroup>
 
     <ItemGroup>
-      <Compile Remove="Tmpl\**" />
-      <Compile Remove="Utils\TemplateUtil.cs" />
-      <Compile Remove="Utils\XmlUtil.cs" />
-      <Compile Remove="GlobalConfigLoader.cs" />
-      <Compile Remove="SimpleLauncher.cs" />
-      <Compile Remove="CodeTarget\TemplateCodeTargetBase.cs" />
-      <Compile Remove="CodeTarget\AllInOneTemplateCodeTargetBase.cs" />
-    </ItemGroup>
-
-    <ItemGroup>
       <EmbeddedResource Include="Resources\messages_en.json">
         <LogicalName>Luban.Resources.messages_en.json</LogicalName>
         <WithCulture>false</WithCulture>

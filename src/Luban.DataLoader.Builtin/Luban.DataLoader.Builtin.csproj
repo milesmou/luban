@@ -39,20 +39,4 @@
       <ProjectReference Include="..\Luban.Core\Luban.Core.csproj" />
     </ItemGroup>
 
-    <ItemGroup>
-      <Compile Remove="Json\**" />
-      <Compile Remove="Lua\**" />
-      <Compile Remove="Yaml\**" />
-      <Compile Remove="UnityAsset\**" />
-      <Compile Remove="Xml\**" />
-      <Compile Remove="Lite\LiteDataSource.cs" />
-      <Compile Remove="Excel\DataParser\JsonParser.cs" />
-      <Compile Remove="Excel\DataParser\LuaParser.cs" />
-      <Compile Remove="DataVisitors\JsonDataCreator.cs" />
-      <Compile Remove="DataVisitors\LuaDataCreator.cs" />
-      <Compile Remove="DataVisitors\YamlDataCreator.cs" />
-      <Compile Remove="DataVisitors\UnityAssetDataCreator.cs" />
-      <Compile Remove="DataVisitors\XmlDataCreator.cs" />
-    </ItemGroup>
-
 </Project>

@@ -32,15 +32,6 @@
     </PropertyGroup>
 
     <ItemGroup>
-      <None Remove="plugin.yml" />
-    </ItemGroup>
-
-    <ItemGroup>
-      <Compile Remove="XmlSchemaLoader.cs" />
-      <Compile Remove="XmlSchemaUtil.cs" />
-    </ItemGroup>
-
-    <ItemGroup>
         <ProjectReference Include="..\Luban.Core\Luban.Core.csproj">
         </ProjectReference>
         <ProjectReference Include="..\Luban.DataLoader.Builtin\Luban.DataLoader.Builtin.csproj" />

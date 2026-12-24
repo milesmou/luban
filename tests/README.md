@@ -28,5 +28,4 @@ The script creates isolated CSV fixtures, checks Schema export and strict valida
 then runs generated C#, TypeScript, JavaScript and GDScript code. It tests eager
 and lazy loading, cache invalidation, failed reads and embedded binary decoding.
 
-The legacy fixtures, goldens and template-based integration sources are retained
-for reference only. The active C# runtime fixtures live in src/Luban.Tests/RuntimeSupport.
+The C# consumer compiles the runtime sources in `src/Luban.Tests/RuntimeSupport` alongside the generated code.

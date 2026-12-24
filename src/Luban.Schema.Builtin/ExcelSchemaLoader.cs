@@ -30,9 +30,6 @@ using Luban.Utils;
 
 namespace Luban.Schema.Builtin;
 
-[SchemaLoader("table", "xlsx", "csv")]
-[SchemaLoader("bean", "xlsx", "csv")]
-[SchemaLoader("enum", "xlsx", "csv")]
 public class ExcelSchemaLoader : SchemaLoaderBase
 {
     private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
