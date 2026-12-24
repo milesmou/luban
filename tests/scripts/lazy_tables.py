@@ -138,6 +138,7 @@ def check_agent():
     write("out/manual.cs", "keep")
     invoke(*args)
     folder = root / "out"
+    assert not (folder / ".luban-manifest.json").exists()
     assert (folder / "luban.version").read_text() == "1.0"
     before = {p: p.stat().st_mtime_ns for p in folder.iterdir()}
     assert json.loads(invoke(*args))["reused"] == 5
@@ -161,15 +162,17 @@ def check_agent():
     run(exe, "--dataDir", "Data")
     invoke(*args, "-o", "TbItem")
     assert (folder / "tbshop.bin").is_file()
-    write("out/goods.bin", "edited")
-    invoke(*args, status=1)
+    # External updates to generated bin files (e.g. from Git) can be overwritten cleanly.
+    write("out/goods.bin", "from-teammate")
+    overwritten = json.loads(invoke(*args))
+    assert overwritten["updated"] == 1 and overwritten["reused"] == 4
+    assert (folder / "goods.bin").read_bytes() == (root / "cs/data/goods.bin").read_bytes()
     preview = json.loads(invoke(*args, "-x", "bin.fileExt=dat", "--dryRun"))
-    assert preview["created"] == 5 and preview["deleted"] == 4
-    assert len(preview["keptEdited"]) == 1
+    assert preview["created"] == 5 and preview["deleted"] == 5
     assert (folder / "tbshop.bin").exists()
     invoke(*args, "-x", "bin.fileExt=dat")
     assert not (folder / "tbshop.bin").exists()
-    assert (folder / "goods.bin").read_text() == "edited"
+    assert not (folder / "goods.bin").exists()
     assert (folder / "manual.cs").read_text() == "keep"
     invoke("-d", "bin", "json", "-x", "outputDataDir=shared", status=1)
     assert not (root / "shared").exists()
@@ -193,7 +196,8 @@ def check_agent():
     options = [f"{name}.outputCodeDir=multi/{name}" for name in targets]
     invoke("-c", *targets, "-x", *options, "bin.outputDataDir=multi/bin")
     for target in [*targets, "bin"]:
-        assert any(p.name != ".luban-manifest.json" for p in (root / "multi" / target).iterdir())
+        assert not (root / "multi" / target / ".luban-manifest.json").exists()
+        assert any((root / "multi" / target).iterdir())
     print("Agent OK")
 
 
