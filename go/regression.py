@@ -48,8 +48,8 @@ def formula_files(folder):
             data = src.read(item)
             if item.filename == "xl/worksheets/sheet1.xml":
                 for cache in [b"5", b"46023", b"Hi", b"1"]:
-                    assert b"<v></v>" in data
-                    data = data.replace(b"<v></v>", b"<v>" + cache + b"</v>", 1)
+                    data, replaced = re.subn(rb"<v(?:\s*/>|></v>)", b"<v>" + cache + b"</v>", data, count=1)
+                    assert replaced == 1, data
                 data = data.replace(b'r="E3"', b'r="E3" t="str"').replace(b'r="F3"', b'r="F3" t="b"')
             dest.writestr(item, data)
 
