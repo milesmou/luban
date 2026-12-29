@@ -4,21 +4,26 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+)
 
-	"github.com/xuri/excelize/v2"
+var (
+	csvFilePattern    = regexp.MustCompile("#([a-zA-Z0-9._]+)(-.*)?$")
+	excelSheetPattern = regexp.MustCompile("^([a-zA-Z0-9._]+)(-.*)?$")
 )
 
 type sheet struct {
-	abs                string
-	sheetIndex         int
-	file, name         string
-	rows               [][]string
-	vertical, declared bool
-	varRow             int
-	start              int
-	deferred           bool
+	abs        string
+	sheetIndex int
+	file, name string
+	rows       [][]string
+	vertical   bool
+	mode       string
+	varRow     int
+	start      int
+	deferred   bool
 }
 
 func (s *sheet) source() M { m := M{"file": s.file}; put(m, "sheet", s.name); return m }
@@ -27,6 +32,12 @@ func (s *sheet) input() string {
 		return s.name + "@" + s.file
 	}
 	return s.file
+}
+func compareSheets(a, b *sheet) int {
+	if n := strings.Compare(a.file, b.file); n != 0 {
+		return n
+	}
+	return a.sheetIndex - b.sheetIndex
 }
 func at(a []string, i int) string {
 	if i < 0 || i >= len(a) {
@@ -40,6 +51,12 @@ func (s *sheet) cell(i, j int) string {
 	}
 	return at(s.rows[i], j)
 }
+func (s *sheet) value(r, c int) string {
+	if r < 0 || r >= len(s.rows) || c < 0 || c >= len(s.rows[r]) {
+		return ""
+	}
+	return s.rows[r][c]
+}
 func (p *project) scan() {
 	if st, e := os.Stat(p.dir); e != nil || !st.IsDir() {
 		coded("schema", "error.schema.file_not_exist", "Missing data directory "+p.dir)
@@ -51,9 +68,14 @@ func (p *project) scan() {
 		if path == p.dir {
 			return nil
 		}
+		ext := strings.ToLower(filepath.Ext(d.Name()))
 		baseName := strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))
-		isDef := !d.IsDir() && (baseName == "__beans__" || baseName == "__tables__" || baseName == "__enums__")
-		if (strings.ContainsAny(d.Name()[:1], ".~") || (d.IsDir() && strings.HasPrefix(d.Name(), "_"))) || d.Type()&fs.ModeSymlink != 0 {
+		if !d.IsDir() && (ext == ".csv" || ext == ".xlsx") && (baseName == "__beans__" || baseName == "__tables__" || baseName == "__enums__") {
+			file, e := filepath.Rel(p.dir, path)
+			check(e)
+			coded("schema", "error.schema.unsupported_definition_file", "Schema definition file is not supported: "+filepath.ToSlash(file))
+		}
+		if strings.ContainsAny(d.Name()[:1], "._~") || d.Type()&fs.ModeSymlink != 0 {
 			if d.IsDir() {
 				return fs.SkipDir
 			}
@@ -67,36 +89,25 @@ func (p *project) scan() {
 		file = filepath.ToSlash(file)
 		abs, e := filepath.Abs(path)
 		check(e)
-		if strings.HasPrefix(d.Name(), "_") && !isDef {
-			if p.hidden == nil {
-				p.hidden = map[string]string{}
-			}
-			p.hidden[file] = abs
-			return nil
-		}
-		p.readInput(file, abs, isDef)
+		p.readInput(file, abs)
 		return nil
 	}))
 }
-func (p *project) readInput(file, abs string, isDef bool) {
-	headersOnly := p.action != "" && !isDef
+func (p *project) readInput(file, abs string) {
+	headersOnly := p.action != ""
 	switch strings.ToLower(filepath.Ext(file)) {
 	case ".csv":
 		s := &sheet{abs: abs, file: file}
 		s.rows, s.deferred = csvRows(abs, file, headersOnly)
 		p.sheets[file] = s
 	case ".xlsx":
-		book, e := excelize.OpenFile(abs)
-		check(e)
-		defer book.Close()
-		props, e := book.GetWorkbookProps()
-		check(e)
-		mac := props.Date1904 != nil && *props.Date1904
-		for index, name := range book.GetSheetList() {
+		ob := openExcel(abs)
+		defer ob.close()
+		for index, name := range ob.file.GetSheetList() {
 			if strings.ContainsAny(name[:1], "._~#") {
 				continue
 			}
-			rows, deferred := excelRows(book, name, mac, headersOnly)
+			rows, deferred := excelRows(ob, name, headersOnly)
 			s := &sheet{abs: abs, file: file, name: name, rows: rows, sheetIndex: index, deferred: deferred}
 			if !strings.HasPrefix(s.cell(0, 0), "##") {
 				continue
@@ -107,59 +118,32 @@ func (p *project) readInput(file, abs string, isDef bool) {
 }
 
 type field struct {
-	tags                     map[string]string
-	variants                 []string
-	name, raw, comment, host string
-	groups                   []string
-	col, end                 int
-	multi                    bool
-	typ                      *dtype
-}
-type bean struct {
-	name, parent, sep, comment string
-	groups                     []string
-	fields                     []*field
-	src                        *sheet
-	abstract                   bool
-}
-
-// A polymorphic field may hold any concrete descendant, never an abstract branch.
-func (p *project) concreteSubtype(child, base *bean) bool {
-	if child == nil || child.abstract {
-		return false
-	}
-	for child.parent != "" {
-		child = p.beans[child.parent]
-		if child == base {
-			return true
-		}
-	}
-	return false
-}
-
-type enum struct {
-	last          int64
-	ids           map[int64]bool
-	unique        bool
-	groups        []string
-	name, comment string
-	flags         bool
-	items         []M
-	values        map[string]int64
-	src           *sheet
+	name, raw, comment string
+	groups             []string
+	col                int
+	typ                *dtype
 }
 type table struct {
-	tags                          map[string]string
-	inputs                        []*sheet
-	defaultIndex                  bool
-	variant                       string
-	name, key, mode, out, comment string
-	groups, deps                  []string
-	b                             *bean
-	s, src                        *sheet
-	rows                          []M
-	keys                          map[string]int // One-based record positions, zero means absent.
-	invalidIndex                  bool
+	defaultIndex                          bool
+	name, record, key, mode, out, comment string
+	groups, deps                          []string
+	fields                                []*field
+	s                                     *sheet
+	rows                                  []M
+	keys                                  map[string]int // One-based record positions, zero means absent.
+	invalidIndex                          bool
+}
+
+func (t *table) summary() M {
+	return M{"name": t.name, "key": t.key, "file": t.s.input()}
+}
+func (t *table) field(name string) *field {
+	for _, f := range t.fields {
+		if f.name == name {
+			return f
+		}
+	}
+	return nil
 }
 
 func short(s string) string { i := strings.LastIndex(s, "."); return s[i+1:] }
@@ -222,19 +206,17 @@ func tags(v string) map[string]string {
 	flush()
 	return attrs
 }
-func (p *project) addBean(b *bean) {
-	if p.beans[b.name] != nil || !qualified(strings.ReplaceAll(b.name, "-", "_")) {
-		schemaErr("Duplicate or invalid bean %s", b.name)
-	}
-	p.order = append(p.order, b.name)
-	p.beans[b.name] = b
-}
 func (s *sheet) layout() {
 	if s.start > 0 {
 		return
 	}
-	if verticalHeader(s.cell(0, 0)) {
+	v0 := s.cell(0, 0)
+	if strings.HasPrefix(v0, "##column") || v0 == "##var#column" || strings.HasPrefix(v0, "##var#column#") {
+		schemaErr("Unsupported vertical header %s in %s", v0, s.file)
+	}
+	if globalHeader(v0) {
 		s.vertical = true
+		s.mode = "one"
 		var cols [][]string
 		for i, r := range s.rows {
 			for j, c := range r {
@@ -245,13 +227,21 @@ func (s *sheet) layout() {
 			}
 		}
 		s.rows = cols
-		s.rows[0][0] = strings.Replace(strings.Replace(s.rows[0][0], "##var#column", "##var", 1), "##column", "##var", 1)
 	}
 	s.varRow = -1
 	for i := range s.rows {
 		v := s.cell(i, 0)
-		if s.varRow < 0 && (v == "##var" || strings.HasPrefix(v, "##var#")) {
-			s.varRow = i
+		if s.varRow < 0 {
+			switch {
+			case v == "##var" || strings.HasPrefix(v, "##var#"):
+				s.varRow = i
+				s.mode = "map"
+			case v == "##list" || strings.HasPrefix(v, "##list#"):
+				s.varRow = i
+				s.mode = "list"
+			case s.vertical && (v == "##global" || strings.HasPrefix(v, "##global#")):
+				s.varRow = i
+			}
 		}
 		if !strings.HasPrefix(v, "##") {
 			break
@@ -259,10 +249,10 @@ func (s *sheet) layout() {
 		s.start = i + 1
 	}
 	if s.varRow < 0 {
-		schemaErr("Missing ##var in %s", s.file)
+		schemaErr("Missing ##var, ##list or ##global in %s", s.file)
 	}
 }
-func (s *sheet) fields(host string, p *project) []*field {
+func (s *sheet) fields() []*field {
 	var fields []*field
 	header := map[string]int{}
 	for i := 0; i < s.start; i++ {
@@ -282,248 +272,136 @@ func (s *sheet) fields(host string, p *project) []*field {
 		if name == "" || strings.HasPrefix(name, "#") {
 			continue
 		}
-		if base, variant, ok := strings.Cut(name, "@"); ok {
-			var origin *field
-			for _, f := range fields {
-				if f.name == base {
-					origin = f
-					break
-				}
-			}
-			if origin == nil {
-				schemaErr("Missing base field %s", base)
-			}
-			origin.variants = append(origin.variants, variant)
-			p.addVariant(host+"."+base, variant)
-			if p.variant(host+"."+base) == variant {
-				origin.col = j
-				origin.end = j
-			}
-			continue
+		if strings.Contains(name, "@") {
+			schemaErr("Field variants are not supported: %s", name)
 		}
-		f := &field{col: j, end: j, raw: get("type", j), host: host, comment: get("", j), groups: split(get("group", j))}
-		if strings.HasPrefix(name, "[") {
-			name = name[1:]
-			for f.end < len(s.rows[s.varRow]) && s.cell(s.varRow, f.end) != name+"]" {
-				f.end++
-			}
-			if f.end >= len(s.rows[s.varRow]) {
-				schemaErr("Unclosed group %s", name)
-			}
-			j = f.end
+		if strings.HasPrefix(name, "[") || strings.HasPrefix(name, "*") {
+			schemaErr("Multi-column or multi-row field syntax is not supported: %s", name)
 		}
-		f.multi = strings.HasPrefix(name, "*")
-		f.name = strings.TrimPrefix(name, "*")
-		f.metadata()
-		fields = append(fields, f)
-	}
-	for _, f := range fields {
-		if v := p.variant(host + "." + f.name); len(f.variants) > 0 && v != "" && !slices.Contains(f.variants, v) {
-			invalidVariant(host+"."+f.name, v, f.variants)
-		}
+		fields = append(fields, &field{col: j, name: name, raw: get("type", j), comment: get("", j), groups: split(get("group", j))})
 	}
 	return fields
 }
-func (p *project) addTable(s, src *sheet, name, value, comment string, meta map[string]string, fromHeader bool) {
+func (p *project) addTable(s *sheet, name, record, comment string) {
 	if s == nil || len(s.rows) == 0 {
 		schemaErr("Missing input for %s", name)
 	}
-	if !qualified(name) && !qualified(strings.ReplaceAll(name, "-", "_")) {
+	if !qualified(strings.ReplaceAll(name, "-", "_")) {
 		schemaErr("Invalid table %s", name)
+	}
+	if !qualified(strings.ReplaceAll(record, "-", "_")) {
+		schemaErr("Invalid record type %s", record)
 	}
 	for _, t := range p.tables {
 		if t.name == name {
 			schemaErr("Duplicate table %s", name)
 		}
+		if t.record == record {
+			schemaErr("Duplicate record type %s", record)
+		}
 	}
 	s.layout()
-	for k, v := range tags(s.cell(s.varRow, 0)) {
-		if meta[k] == "" {
-			meta[k] = v
+	meta := tags(strings.TrimPrefix(s.cell(s.varRow, 0), "##"))
+	for k := range meta {
+		switch k {
+		case "group", "index":
+		default:
+			coded("schema", "error.schema.invalid_header_attr", "Invalid table header attribute "+k)
 		}
 	}
-	b := p.beans[value]
-	if fromHeader {
-		b = &bean{name: value, src: s, comment: comment, fields: s.fields(value, p)}
-		p.addBean(b)
-	} else if b == nil {
-		schemaErr("Unknown bean %s", value)
-	} else {
-		for _, f := range b.fields {
-			f.col = slices.Index(s.rows[s.varRow], f.name)
-			f.end = f.col
-		}
-	}
-	if len(b.fields) == 0 {
+	fields := s.fields()
+	if len(fields) == 0 {
 		schemaErr("No fields in %s", name)
 	}
-	t := &table{inputs: []*sheet{s}, defaultIndex: meta["index"] == "", name: name, s: s, src: src, b: b, key: meta["index"], mode: meta["mode"], comment: comment, out: meta["output"], groups: split(meta["group"]), keys: map[string]int{}, deps: []string{}, rows: []M{}}
-	if fromHeader {
-		b.groups = t.groups
+	t := &table{
+		defaultIndex: meta["index"] == "",
+		name:         name,
+		record:       record,
+		key:          meta["index"],
+		mode:         s.mode,
+		out:          strings.ToLower(strings.ReplaceAll(name, ".", "_")),
+		comment:      comment,
+		groups:       split(meta["group"]),
+		fields:       fields,
+		s:            s,
+		keys:         map[string]int{},
+		deps:         []string{},
+		rows:         []M{},
 	}
 	p.checkGroups(t.groups)
-	if t.mode == "" {
-		t.mode = "map"
-	}
-	t.mode = strings.ToLower(t.mode)
-	if t.mode == "singleton" {
-		t.mode = "one"
-	}
 	if t.mode == "one" && t.key != "" {
 		coded("schema", "error.schema.singleton_index", "Singleton cannot have index")
 	}
-	switch t.mode {
-	case "map":
-		if t.key == "" {
-			t.key = b.fields[0].name
+	if t.mode == "map" {
+		if strings.ContainsAny(t.key, ",|+") {
+			coded("schema", "error.schema.map_multi_index", "Multiple map keys: "+t.key)
 		}
-	case "list", "one":
-	default:
-		schemaErr("Unknown mode %s", t.mode)
-	}
-	if t.out == "" {
-		t.out = strings.ToLower(strings.ReplaceAll(name, ".", "_"))
+		if t.key == "" {
+			t.key = fields[0].name
+		}
 	}
 	p.tables = append(p.tables, t)
 }
 func (p *project) schema() {
-	var files []string
-	defs := map[string][]*sheet{}
-	for k, s := range p.sheets {
-		base := strings.TrimSuffix(s.file, filepath.Ext(s.file))
-		if strings.HasPrefix(base, "Defines/") {
-			base = base[8:]
-		}
-		if base == "__beans__" || base == "__tables__" || base == "__enums__" {
-			defs[base] = append(defs[base], s)
-		} else {
-			files = append(files, k)
-		}
+	files := make([]string, 0, len(p.sheets))
+	for k := range p.sheets {
+		files = append(files, k)
 	}
 	slices.SortFunc(files, func(a, b string) int { return compareSheets(p.sheets[a], p.sheets[b]) })
-	for _, list := range defs {
-		slices.SortFunc(list, compareSheets)
-	}
-	for _, s := range defs["__enums__"] {
-		var e *enum
-		for _, a := range s.enumRows() {
-			if strings.HasPrefix(at(a, 0), "##") {
-				continue
-			}
-			if n := at(a, 1); n != "" {
-				if p.enums[n] != nil {
-					schemaErr("Duplicate enum %s", n)
-				}
-				e = &enum{last: -1, unique: truth(at(a, 6)), ids: map[int64]bool{}, name: n, src: s, comment: at(a, 2), flags: truth(at(a, 3)), groups: split(at(a, 4)), values: map[string]int64{}}
-				p.enums[n] = e
-			}
-			if n := at(a, 7); n != "" && e != nil {
-				e.addItem(n, at(a, 8), at(a, 9), at(a, 10))
-			}
-		}
-	}
-	for _, s := range defs["__beans__"] {
-		var b *bean
-		for _, a := range s.beanRows() {
-			if strings.HasPrefix(at(a, 0), "##") {
-				continue
-			}
-			if n := at(a, 1); n != "" {
-				b = &bean{name: n, src: s, parent: at(a, 2), sep: at(a, 4), comment: at(a, 6), groups: split(at(a, 8))}
-				p.addBean(b)
-			}
-			if n := at(a, 9); n != "" && b != nil {
-				b.fields = append(b.fields, &field{tags: attributes(at(a, 14)), variants: variantNames(at(a, 15)), name: n, raw: at(a, 11), host: b.name, groups: split(at(a, 12)), comment: at(a, 13)})
-			}
-		}
-	}
-	p.explicit(defs["__tables__"])
-	csvPattern := compilePattern(p.x("tableImporter", "filePattern", "#([a-zA-Z0-9-._]+)(-.*)?$"))
-	sheetPattern := compilePattern(p.x("tableImporter", "sheetPattern", "^([a-zA-Z0-9._]+)(-.*)?$"))
+
 	for _, k := range files {
 		s := p.sheets[k]
-		if s.declared {
-			continue
-		}
-		pattern := sheetPattern
+		pattern := excelSheetPattern
 		raw := strings.TrimSpace(s.name)
 		if raw == "" {
-			pattern = csvPattern
+			pattern = csvFilePattern
 			raw = strings.TrimSuffix(filepath.Base(s.file), filepath.Ext(s.file))
 		}
-		match, err := pattern.FindStringMatch(raw)
-		check(err)
-		if match == nil || match.GroupCount() < 2 {
+		match := pattern.FindStringSubmatch(raw)
+		if len(match) < 2 {
 			continue
 		}
-		n := match.GroupByNumber(1).String()
+		n := match[1]
 		c := ""
-		if match.GroupCount() > 2 {
-			c = strings.TrimSpace(strings.TrimLeft(match.GroupByNumber(2).String(), "-"))
+		if len(match) > 2 {
+			c = strings.TrimSpace(strings.TrimLeft(match[2], "-"))
 		}
-		namespace := strings.ReplaceAll(p.x("tableImporter", "tableNamespaceFormat", "{0}"), "{0}", ns(n))
+		namespace := ns(n)
 		dir := filepath.ToSlash(filepath.Dir(s.file))
 		if dir != "." {
 			namespace = join(strings.ReplaceAll(dir, "/", "."), namespace)
 		}
-		fmtName := p.x("tableImporter", "tableNameFormat", "Tb{0}")
 		v := short(n)
-		if fmtName == "Tb{0}" && len(v) > 2 && strings.HasPrefix(v, "Tb") && v[2] >= 'A' && v[2] <= 'Z' {
+		if len(v) > 2 && strings.HasPrefix(v, "Tb") && v[2] >= 'A' && v[2] <= 'Z' {
 			v = v[2:]
 		}
-		tb := strings.ReplaceAll(fmtName, "{0}", v)
-		beanName := strings.ReplaceAll(p.x("tableImporter", "valueTypeNameFormat", "T{0}"), "{0}", v)
-		p.addTable(s, s, join(namespace, tb), join(namespace, beanName), c, map[string]string{}, true)
+		p.addTable(s, join(namespace, "Tb"+v), join(namespace, "T"+v), c)
 	}
-	done := map[string]bool{}
-	var initBean func(*bean)
-	initBean = func(b *bean) {
-		if v, ok := done[b.name]; ok {
-			if !v {
-				schemaErr("Inheritance cycle %s", b.name)
-			}
-			return
-		}
-		done[b.name] = false
-		if b.parent != "" {
-			parent := p.beans[b.parent]
-			if parent == nil {
-				schemaErr("Missing parent %s", b.parent)
-			}
-			initBean(parent)
-			parent.abstract = true
-			b.fields = append(slices.Clone(parent.fields), b.fields...)
-		}
+	for _, t := range p.tables {
 		seen := map[string]bool{}
-		for _, f := range b.fields {
+		for _, f := range t.fields {
 			p.checkGroups(f.groups)
 			if seen[f.name] {
-				coded("schema", "error.def.field.duplicate", "Duplicate field "+b.name+"."+f.name)
+				coded("schema", "error.def.field.duplicate", "Duplicate field "+t.record+"."+f.name)
 			}
 			if !valid(f.name) {
-				schemaErr("Duplicate or invalid field %s.%s", b.name, f.name)
+				schemaErr("Duplicate or invalid field %s.%s", t.record, f.name)
 			}
 			seen[f.name] = true
 			if f.raw == "" {
 				coded("schema", "error.schema.title_type_missing", "Missing type for "+f.name)
 			}
-			if f.typ == nil {
-				f.typ = p.compileField(b, f)
-			}
+			f.typ = p.compileField(t, f)
 		}
-		done[b.name] = true
 	}
-	for _, name := range p.order {
-		initBean(p.beans[name])
-	}
-	for _, name := range p.order {
-		for _, f := range p.beans[name].fields {
+	for _, t := range p.tables {
+		for _, f := range t.fields {
 			f.typ.checkDefinition()
 		}
 	}
 	for _, t := range p.tables {
 		for _, key := range strings.FieldsFunc(t.key, func(r rune) bool { return r == '+' || r == ',' || r == '|' }) {
-			f := t.b.field(key)
+			f := t.field(key)
 			code := ""
 			switch {
 			case f == nil:
@@ -535,24 +413,16 @@ func (p *project) schema() {
 				}
 			case f.typ.nullable:
 				code = "index_nullable"
-			case f.typ.kind == "datetime" || len(f.typ.args) > 0 || f.typ.b != nil:
+			case f.typ.kind == "datetime" || f.typ.kind == "vec2" || f.typ.kind == "vec3" || len(f.typ.args) > 0:
 				code = "index_invalid_type"
 			}
 			if code != "" {
 				coded("schema", "error.def.table."+code, "Invalid index "+t.name+"."+key)
 			}
 		}
-		p.dependencies(t, t.b, map[string]bool{})
+		p.dependencies(t)
 		slices.Sort(t.deps)
 	}
-}
-func (b *bean) field(name string) *field {
-	for _, f := range b.fields {
-		if f.name == name {
-			return f
-		}
-	}
-	return nil
 }
 func (p *project) find(name string) *table {
 	var match []*table
@@ -575,26 +445,19 @@ func (p *project) find(name string) *table {
 	}
 	return match[0]
 }
-
-func (s *sheet) value(r, c int) string {
-	if r < 0 || r >= len(s.rows) || c < 0 || c >= len(s.rows[r]) {
-		return ""
-	}
-	return s.rows[r][c]
-}
-
-func (p *project) compileField(b *bean, f *field) *dtype {
+func (p *project) compileField(t *table, f *field) *dtype {
 	defer func() {
 		if r := recover(); r != nil {
 			if e, ok := r.(M); ok && e["code"] == "error.def.field.invalid_type" {
-				detail := M{"category": "runtime", "message": e["message"]}
-				e["file"] = b.src.file
-				e["message"] = "Invalid field type " + b.name + "." + f.name + ": " + f.raw
-				e["args"] = []string{b.name, f.name, f.raw}
-				panic(M{"version": 1, "ok": false, "exitCode": 1, "errors": []M{e, detail}})
+				e["file"] = t.s.file
+				e["field"] = f.name
+				e["fieldPath"] = t.record + "." + f.name
+				e["message"] = "Invalid field type " + t.record + "." + f.name + ": " + f.raw
+				e["args"] = []string{t.record, f.name, f.raw}
+				panic(e)
 			}
 			panic(r)
 		}
 	}()
-	return p.parseType(f.raw, ns(f.host))
+	return p.parseType(f.raw, ns(t.record))
 }

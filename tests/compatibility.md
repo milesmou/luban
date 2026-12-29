@@ -1,41 +1,37 @@
 # Luban 兼容性与回归测试
 
-工具实现位于 [go/](../go/README.md)。固定基准来自历史版本 `577c0cf` 的 Windows x64 程序，已保存为 [baseline.json](../go/baseline.json)。运行常规回归只需当前构建和基准文件。命令见[测试说明](README.md)。
+工具实现位于 [go/](../go/README.md)，仅引入 `github.com/xuri/excelize/v2` 一项外部直接依赖（正则使用 Go 标准库 `regexp` / RE2）。测试运行命令见[测试说明](README.md)。
 
 ## 验证范围
 
 | 范围 | Go 实现及验收依据 |
 | --- | --- |
-| 参数与查询 | `main.go`、`options.go`、`query.go`、`export.go`。覆盖默认目录、无参校验、短命令、已移除的查询别名、多目标与代码单独输出、非法组合和分组 |
-| 文件发现与元数据 | `schema.go`、`inputs.go`、`definitions.go`。覆盖 UTF-8 CSV、多 Sheet XLSX、纵表、分组、子目录、复用 Bean、显式表多文件、字段标签与变体 |
-| 表变体 | 表全名、短名、default 的优先级，多个变体共享文件、缺省回退、重复声明和缺失变体 |
-| 类型与校验 | `values.go`、`validators.go`、`dates.go`。测试整数边界、布尔别名、日期与时间格式、可空字段、枚举、集合、继承、索引、字段约束、跨表和多目标引用、分组过滤及错误定位 |
-| Bin | `export.go`。覆盖变长整数、UTF-8、浮点、集合与多态 ID。按文件逐字节比较，另用测试目录中的 C# ByteBuf 读取 Go 产物 |
-| 生成代码 | `code.go`、`csharp.go`、`godot.go`、`templates/`。覆盖四个目标的文件生成及保留字校验，使用调用方检查引用、索引、版本、懒加载和小游戏异步加载 |
-| 输出与增量 | `output.go`。验证空跑、重叠路径、过期清理、编辑保护、变更前复查、局部输出、增量复用和禁用输出 |
-| 构建与发布 | `release.yml` 在 Linux 交叉编译 Windows x64 和 macOS arm64。Linux 检查归档内容、架构与权限，Windows 解压 `luban.zip` 并运行固定回归 |
+| 参数与查询 | `main.go`、`options.go`、`query.go`、`export.go`。覆盖默认目录、无参校验、短命令、原始 UTF-8 输出、已移除选项与目标的拒绝、多目标与代码单独输出、非法组合和内置分组 |
+| 文件发现与元数据 | `schema.go`、`inputs.go`。覆盖 UTF-8 CSV、多 Sheet XLSX、`##global` 全局纵表、分组、子目录与 A1 白名单标签，并拒绝已移除的元定义文件 |
+| 类型与校验 | `values.go`、`validators.go`、`dates.go`。测试整数边界、布尔别名、日期与时间格式、内置 `vec2`/`vec3`、可空字段、容器（`list`/`set`/`map`）、Go RE2 正则、单目标与列表索引外键引用、数据行 A 列校验（空白或 `#` 注释行）及错误定位 |
+| Bin | `export.go`。覆盖变长整数、UTF-8、浮点、向量与集合，用内嵌的纯托管 C#/TS/JS/GD `ByteBuf` 读取验证 |
+| 生成代码 | `code.go`、`csharp.go`、`godot.go`、`templates/`。覆盖四个单文件目标（`Schema.cs` / `schema.ts` / `schema.js` / `schema.gd`，统一 UTF-8 + LF、支持 `outputFile`）、C# `.NET`/`Unity` 向量切换、TS `string#set` 联合类型及保留字校验；四门语言均保留原始外键值（无 `*_Ref`/`ResolveRef`），按表独立懒加载与卸载，JS/TS 支持异步加载 |
+| 输出与增量 | `output.go`。验证空跑、重叠路径、过期清理、编辑保护、变更前复查、按源文件哈希的增量复用和用户缓存清单自愈 |
+| 构建与发布 | `scripts/package.py` 与 `release.yml` 在 Linux 一次交叉编译 5 平台，同时产出 `luban.zip` 与 npm 包，Windows 解压 `luban.zip` 并运行回归测试 |
 
 ## 测试证据
 
-- [固定回归](../go/regression.py) 的 157 项检查通过。历史基准保留原样，排除已移除的 10 项 JSON 导出检查。无效目标、选项、表名和变体按错误字段检查，不返回拼写或迁移建议。成功结果按 JSON 结构比较，失败结果比较退出码、输出通道、错误类别、错误码和可用的字段定位信息。数据文件使用 SHA-256 校验。
-- [Agent 命令检查](../go/agent_checks.py) 随固定回归运行，在临时目录检查批量查询、精确过滤、分页、反向引用、循环依赖、无关表隔离、50 条诊断上限、目录保护和旧命令拒绝。
-- [双程序对照](../go/compat.py) 的十组场景覆盖默认、客户端、服务端、变体、行过滤、三层继承、Excel 多工作表、公式缓存与数值边界。对每张表检查 list、info、get 和完整 Schema，比较 Bin 文件集合与所有字节。
-- Go 单测和静态检查通过。[加载联测](scripts/lazy_tables.py) 和 [API 联测](scripts/generated_api.py) 在 Windows 上通过。后者还发现原版 GDScript 在集合循环处生成错误缩进，Go 产物已能被 Godot 加载。
-- 本机核对合并压缩包中的两个程序、两份说明、可执行文件架构和权限。macOS 只交叉编译和检查归档，未在 Mac 上运行。GitHub 托管工作流需要在远程运行后才能确认。
+- **Go 原生单测与契约测试**（`go/main_test.go`、`go/contract_test.go`）：覆盖 70+ 项字段解析与校验边界、Go RE2 正则、原始 UTF-8 查询输出、嵌套容器、分组/外键引用、紧凑整数、固定 UTC+8、`vec2`/`vec3` 解析与编码、C# 单文件 `Schema.cs`（`.NET`/`Unity` 向量与 `-x cs.outputFile`）、TS `string#set` 联合类型、用户缓存清单、跨机覆盖、损坏/切目标清单自愈、LF 统一换行以及所有已移除选项与语法拒绝。
+- **二进制与 Excel 回归**（[go/regression.py](../go/regression.py)）：验证 Excel 公式缓存、12 种 Excel 日期与数字格式（含 1904 纪元）、手册 CSV 全目标生成，并自动执行 [Agent 命令检查](../go/agent_checks.py)（批量查询、精确过滤、分页、反向引用、循环依赖、无关表隔离、50 条诊断上限、目录保护等）。
+- **下游联测**（[lazy_tables.py](scripts/lazy_tables.py) 与 [generated_api.py](scripts/generated_api.py)）：编译并运行 C#（含 `.NET` 与 `Unity` 向量模式）、TypeScript、JavaScript 与 GDScript 消费端。
 
-## 边界用例
+## 面向 Agent 的精简与已移除项
 
-- C# 字段与类型同名用例通过 `-c cs --dryRun` 核对。仅校验、查询和其他代码目标不执行 C# 命名检查。
-- 固定基准包含 Excel 1904 日期系统、时间样式、时长、亚秒精度、颜色和引号文本、校验器类型限制、枚举白名单、嵌套容器和多层继承。
-- 下游调用测试覆盖列表嵌套列表、列表与映射相互嵌套、父类字段指向孙类、不同子类混合列表，并核对继承字段。抽象中间类和不相关子类应在读取阶段报错。
-- Go 单测单独验证移除 `--timeZone`、帮助文本和固定 UTC+8 的 Bin 输出，包括 1990 年夏季的历史日期。
+为降低 Agent 上下文消耗与误用风险，以下历史特性已明确移除，调用时返回结构化错误且不写盘：
 
-## 已知差异和未覆盖范围
+- **元定义表**：`__tables__`、`__beans__`、`__enums__`（全部表由文件名/工作表自动导入，固定 `Tb{0}` / `T{0}` 命名；内置 `vec2`/`vec3` 覆盖常见结构；枚举值约束使用 `string#set` / `int#set` 或外键表；多字段明细用扁平 `mode=list` 子表）。
+- **多列/跨行嵌套语法与重型特性**：`[group, group]` 多列组、`[*items, *items]` 跨行列表、`#index` 列表 Bean 索引、多态继承 Bean（`parent`/`abstract`/`typeID`）、Excel 合并列 Map、旧纵表标记 `##column`/`##var#column`、A1 的 `#mode=...`（统一改用 `##var` / `##list` / `##global`）、横表单例、`#output=...`（统一按表名推导输出名）、`array` 容器类型（统一使用 `list`）、行内元数据（`&comment=`/`&tags=`）、多目标 `#ref=TbA,TbB`、单例 Map 字段 `#ref=field@TbGlobal`，以及代码侧 `*_Ref`/`ResolveRef` 与级联卸载（`#ref` 保留用于校验、`info` 与 `refs` 查询）。
+- **JSON 导出目标**：`json` 数据目标与 `*-json`、`schema-json` 代码目标（查结构统一用 `luban schema`，查数据用 `luban get`）。
+- **冗余 CLI 与 `-x` 选项**：`-v`/`--verbose`、`-i`/`--includeTag`、`-e`/`--excludeTag`（数据行 A 列仅允许留空或 `#` 注释行）、`-o`/`--outputTable`、`--defineGroup`（固定内置 `c`/`s`/`e`）、`--dataVersion`（及 `luban.version`）、`--variant`、`fileEncoding`、`lineEnding`（统一 LF）、`dataExporter=null`、`outputSaver=null`、`outputSaver.*` 前缀别名、`tableImporter.*` 前缀、`tableNameFormat`/`valueTypeNameFormat`/`filePattern`/`sheetPattern`/`tableNamespaceFormat`、`pathValidator.rootDir` 与 `#path` 校验器、`--timeZone`（固定 UTC+8）。
 
-- `get` 和 `refs` 按依赖范围读取数据。普通横表先读表头，选中的表再读取记录。全局定义和纵表需要读取完整内容。`info` 新增相关类型定义。旧版缺少这些字段时，对照测试使用已核对的 Schema 验证新增定义。
-- 查询完整结构统一使用 `luban schema`，由调用方读取或保存标准输出。旧的结构生成目标会报错，混合指定其他代码目标也不会写盘。
+## 已知边界和未覆盖范围
+
+- `get` 和 `refs` 按依赖范围读取数据。普通横表先读表头，选中的表再读取记录；`##global` 纵表读取完整内容。
 - 时间字段按 UTC+8 解析。Unix 秒数可使用 `long`。
-- 帮助及版本标识、日志、错误消息语言和部分扩展诊断字段会变化。自动化应解析 JSON 和退出码。Schema 的 JSON 属性顺序及生成源码文本可能变化。切换实现后会重新计算增量缓存键。
-- 数据导出仅支持 Bin。四个旧 JSON 代码目标、JSON 数据目标及相关选项均在写盘前拒绝。
-- 正则引擎使用 regexp2，匹配时限 2 秒。已验证 UTF-16 码元、命名回溯引用、前后断言与部分 Unicode 类。未穷举 .NET 特有表达式、区域格式、Excel 自定义格式及公式缓存组合。读取缓存值时不会重新计算公式。
-- 未穷举定制命名规则、类型映射、任意层级的嵌套和多态、自定义数据布局或用户业务工程。现有结果仅证明所测契约，不能据此保证所有输入完全一致。
+- 正则引擎使用 Go 标准库 `regexp`（RE2 线性时间，无回溯风险，不支持前后断言与回溯引用），按 Unicode 字符匹配。读取 Excel 缓存值时不会重新计算公式。
+- 现有结果仅证明所测契约，不能据此保证所有未覆盖的自定义布局或业务工程完全一致。

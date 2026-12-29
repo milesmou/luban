@@ -2,7 +2,7 @@
 
 [![license](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](./LICENSE)
 
-Luban 是面向 AI Agent 与自动化流程的单文件游戏配置工具，基于 [focus-creative-games/luban](https://github.com/focus-creative-games/luban) v5.2.0 开发。正式构建使用 Go，内置模板与表格读取逻辑，运行时无需安装 Go 或 .NET。
+Luban 是面向 AI Agent 与自动化流程的单文件游戏配置工具，基于 [focus-creative-games/luban](https://github.com/focus-creative-games/luban) v5.2.0 开发。正式构建使用 Go，内置模板与表格读取逻辑，零元定义表，运行时无需安装 Go 或 .NET。
 
 - [命令使用指南](docs/Agent使用说明文档.md)
 - [数据表配置手册](docs/数据表配置说明文档.md)
@@ -44,10 +44,11 @@ npx luban -t client -c ts
 
 | 项目 | 支持内容 |
 | :--- | :--- |
-| 数据源 | UTF-8 CSV、Excel XLSX，每个有效工作表独立成表 |
-| 代码目标 | `cs`、`ts`、`js`、`gd`（GDScript、JS 和 TS 内置 `ByteBuf`，零 DOM / `TextDecoder` 依赖） |
+| 数据源 | UTF-8 CSV、Excel XLSX，零元定义表，一列一字段；表头用 `##var` / `##list` / `##global` |
+| 内置类型 | 标量（`bool` / 整数 / 浮点 / `string` / `datetime`）、内置 `vec2` / `vec3`、容器（`list` / `set` / `map`） |
+| 代码目标 | `cs`（单文件 `Schema.cs`，`-x cs.vector=dotnet\|unity`，零 `unsafe`）、`ts`、`js`、`gd`（四门语言均输出单文件并内置 `ByteBuf`，直接支持原始字节加载，统一 UTF-8 + LF） |
 | 数据导出 | 仅 `-d bin`，多语言共用同一份二进制数据 |
-| 运行时能力 | 全量加载、按需懒加载、单表/级联卸载、版本校验，JS/TS 原生支持异步加载 |
+| 运行时能力 | 全量加载、按需懒加载、独立单表卸载，JS/TS 原生支持异步加载（`#ref` 仅用于校验与查询，生成代码保留原始外键值，四门语言完全一致） |
 
 ## 致谢与许可
 

@@ -3,20 +3,21 @@ package main
 import (
 	"bufio"
 	"encoding/csv"
-	"github.com/xuri/excelize/v2"
 	"io"
 	"os"
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/xuri/excelize/v2"
 )
 
-func verticalHeader(s string) bool {
-	return strings.HasPrefix(s, "##column") || s == "##var#column" || strings.HasPrefix(s, "##var#column#")
+func globalHeader(s string) bool {
+	return s == "##global" || strings.HasPrefix(s, "##global#")
 }
 
 // For horizontal tables, inspect only the header records on the first pass.
-// Vertical layouts and global definitions carry schema in their data rows.
+// Global vertical tables and global definitions carry schema in their data rows.
 func csvHeader(path string) ([]byte, bool) {
 	f, e := os.Open(path)
 	check(e)
@@ -35,7 +36,7 @@ func csvHeader(path string) ([]byte, bool) {
 		if !quoted {
 			start := strings.TrimSpace(strings.TrimPrefix(line, "\ufeff"))
 			start = strings.TrimSpace(strings.TrimPrefix(start, "\""))
-			if len(header) == 0 && verticalHeader(strings.TrimSuffix(strings.SplitN(start, ",", 2)[0], "\"")) {
+			if len(header) == 0 && globalHeader(strings.TrimSuffix(strings.SplitN(start, ",", 2)[0], "\"")) {
 				return nil, false
 			}
 			if !strings.HasPrefix(start, "##") {
@@ -90,18 +91,18 @@ func csvRows(path, file string, headersOnly bool) ([][]string, bool) {
 	return rows, deferred
 }
 
-func excelRows(book *excelize.File, name string, mac, headersOnly bool) ([][]string, bool) {
+func excelRows(ob *openBook, name string, headersOnly bool) ([][]string, bool) {
 	opts := excelize.Options{RawCellValue: true}
 	var rows [][]string
 	deferred := false
 	if headersOnly {
-		iter, e := book.Rows(name)
+		iter, e := ob.file.Rows(name)
 		check(e)
 		defer iter.Close()
 		for iter.Next() {
 			row, e := iter.Columns(opts)
 			check(e)
-			if len(rows) == 0 && verticalHeader(at(row, 0)) {
+			if len(rows) == 0 && globalHeader(at(row, 0)) {
 				headersOnly = false
 				break
 			}
@@ -115,32 +116,17 @@ func excelRows(book *excelize.File, name string, mac, headersOnly bool) ([][]str
 	}
 	if !headersOnly {
 		var e error
-		rows, e = book.GetRows(name, opts)
+		rows, e = ob.file.GetRows(name, opts)
 		check(e)
 	}
 	if len(rows) == 0 || !strings.HasPrefix(at(rows[0], 0), "##") {
 		return nil, false
 	}
-	normalizeDates(book, name, rows, mac)
-	merged, e := book.GetMergeCells(name)
-	check(e)
-	for _, v := range merged {
-		x, y, _ := excelize.CellNameToCoordinates(v.GetStartAxis())
-		end, _, _ := excelize.CellNameToCoordinates(v.GetEndAxis())
-		if x < end && y <= len(rows) && strings.HasPrefix(at(rows[y-1], 0), "##var") {
-			a := rows[y-1]
-			for len(a) < end {
-				a = append(a, "")
-			}
-			a[end-1] = a[x-1] + "]"
-			a[x-1] = "[" + a[x-1]
-			rows[y-1] = a
-		}
-	}
+	normalizeDates(ob, name, rows)
 	return rows, deferred
 }
 
-func (s *sheet) loadRows() {
+func (s *sheet) loadRows(books map[string]*openBook) {
 	if !s.deferred {
 		return
 	}
@@ -148,12 +134,12 @@ func (s *sheet) loadRows() {
 	if s.name == "" {
 		rows, _ = csvRows(s.abs, s.file, false)
 	} else {
-		book, e := excelize.OpenFile(s.abs)
-		check(e)
-		defer book.Close()
-		props, e := book.GetWorkbookProps()
-		check(e)
-		rows, _ = excelRows(book, s.name, props.Date1904 != nil && *props.Date1904, false)
+		ob := books[s.abs]
+		if ob == nil {
+			ob = openExcel(s.abs)
+			books[s.abs] = ob
+		}
+		rows, _ = excelRows(ob, s.name, false)
 	}
 	if len(rows) < s.start || !slices.EqualFunc(s.rows[:s.start], rows[:s.start], slices.Equal[[]string]) ||
 		len(rows) > s.start && strings.HasPrefix(at(rows[s.start], 0), "##") {

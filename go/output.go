@@ -3,16 +3,13 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
-	"unicode/utf16"
 )
 
 type manifest struct {
@@ -80,7 +77,7 @@ func validateName(name string) {
 		fail("output", "Unsafe filename %s", name)
 	}
 }
-func validateOutput(dir, name, target string) {
+func validateOutput(dir, name string) {
 	for _, part := range strings.Split(name, "/") {
 		validateName(part)
 	}
@@ -89,52 +86,9 @@ func validateOutput(dir, name, target string) {
 	}
 	absolute(filepath.Dir(filepath.Join(dir, name)))
 }
-func (p *project) textOutput(target string, b []byte) []byte {
-	ending := strings.ToLower(p.x("code", "lineEnding", ""))
-	if ending == "" {
-		ending = "lf"
-		if runtime.GOOS == "windows" {
-			ending = "crlf"
-		}
-	}
-	sep, ok := map[string]string{"lf": "\n", "crlf": "\r\n", "cr": "\r"}[ending]
-	if !ok {
-		coded("codegen", "error.codegen.unknown_line_ending", "Invalid line ending "+ending)
-	}
+func normalizeLF(b []byte) []byte {
 	s := strings.ReplaceAll(strings.ReplaceAll(string(b), "\r\n", "\n"), "\r", "\n")
-	s = strings.ReplaceAll(s, "\n", sep)
-	enc := strings.ToLower(p.x(target, "fileEncoding", ""))
-	switch enc {
-	case "", "utf-8", "utf8":
-		return []byte(s)
-	case "utf-16", "utf-16le", "unicode", "utf-16be", "utf-32", "utf-32be":
-		var order binary.ByteOrder = binary.LittleEndian
-		if strings.HasSuffix(enc, "be") {
-			order = binary.BigEndian
-		}
-		var out bytes.Buffer
-		if strings.HasPrefix(enc, "utf-32") {
-			check(binary.Write(&out, order, []rune(s)))
-		} else {
-			check(binary.Write(&out, order, utf16.Encode([]rune(s))))
-		}
-		return out.Bytes()
-	case "ascii", "us-ascii", "iso-8859-1", "latin1":
-		max := rune(127)
-		if enc == "latin1" || enc == "iso-8859-1" {
-			max = 255
-		}
-		var out []byte
-		for _, r := range s {
-			if r > max {
-				r = '?'
-			}
-			out = append(out, byte(r))
-		}
-		return out
-	}
-	fail("runtime", "Unsupported encoding %s", enc)
-	return nil
+	return []byte(s)
 }
 func relativePath(file string) string {
 	if !filepath.IsAbs(file) {
@@ -153,15 +107,6 @@ func snapshot(b []byte) string {
 		return ""
 	}
 	return hash(b)
-}
-func skip(value, allowed, option string) bool {
-	if value == "null" {
-		return true
-	}
-	if value != allowed {
-		coded("cli", "error.cli.invalid_xargs", option+"="+value)
-	}
-	return false
 }
 func save(path string, data []byte) {
 	dir := filepath.Dir(path)
@@ -182,19 +127,19 @@ func (p *project) generate(stats M) {
 	var kept []string
 	created, updated, deleted, unchanged, reused := 0, 0, 0, 0, 0
 	var dirs []string
-	selected := map[string]bool{}
-	for _, name := range p.opt["outputTable"] {
-		if !slices.ContainsFunc(p.tables, func(t *table) bool { return t.name == name && p.active(t.groups) }) {
-			coded("schema", "error.def.output_table_not_found", "Unknown output table "+name)
+	fileHashes := map[string]string{}
+	fileHash := func(abs string) string {
+		if h, ok := fileHashes[abs]; ok {
+			return h
 		}
-		selected[name] = true
+		b, e := os.ReadFile(abs)
+		check(e)
+		h := hash(b)
+		fileHashes[abs] = h
+		return h
 	}
-	stats["tables"] = len(p.tables)
 	for _, target := range slices.Concat(p.opt["codeTarget"], p.opt["dataTarget"]) {
 		data := target == "bin"
-		if data && skip(p.x("", "dataExporter", "default"), "default", "dataExporter") || skip(p.x(target, "outputSaver", "local"), "local", "outputSaver") {
-			continue
-		}
 		key := "outputCodeDir"
 		if data {
 			key = "outputDataDir"
@@ -214,14 +159,14 @@ func (p *project) generate(stats M) {
 		prev := existing(path)
 		var old manifest
 		if prev != nil {
-			check(json.Unmarshal(prev, &old))
-			if old.Target != target || old.Files == nil {
-				fail("output", "Invalid manifest %s", path)
+			if json.Unmarshal(prev, &old) != nil || old.Target != target || old.Files == nil {
+				old = manifest{}
 			}
 		}
 		next := manifest{target, map[string]string{}, map[string]string{}}
-		files := map[string][]byte{}
+		var files map[string][]byte
 		if data {
+			files = map[string][]byte{}
 			ext := strings.TrimSpace(p.extra[target+".fileExt"])
 			if ext == "" {
 				ext = target
@@ -231,22 +176,16 @@ func (p *project) generate(stats M) {
 				coded("cli", "error.cli.invalid_xargs", "Invalid file extension")
 			}
 			validateName(ext)
-			if ver := p.opt.val("dataVersion", ""); ver != "" {
-				files["luban.version"] = []byte(ver)
-			}
-			signature := hash(encode([]any{"go2", p.describe(), p.extra, p.variants, p.groups}))
-			names := map[string]bool{"luban.version": true}
+			signature := hash(encode([]any{"go4", p.describe(), p.extra, p.groups}))
+			names := map[string]bool{}
 			for _, t := range p.visible() {
-				if len(selected) > 0 && !selected[t.name] {
-					continue
-				}
 				name := strings.ReplaceAll(t.out, "\\", "/") + "." + ext
-				validateOutput(dir, name, target)
+				validateOutput(dir, name)
 				if names[strings.ToLower(name)] {
 					fail("output", "Duplicate output %s", name)
 				}
 				names[strings.ToLower(name)] = true
-				input := signature + hash(encode(t.rows))
+				input := signature + fileHash(t.s.abs)
 				next.Inputs[name] = input
 				if old.Inputs[name] == input {
 					if b := existing(filepath.Join(dir, name)); b != nil && hash(b) == old.Files[name] {
@@ -258,25 +197,17 @@ func (p *project) generate(stats M) {
 				files[name] = p.binData(t)
 			}
 		} else {
-			files = p.code(target)
-			for original, b := range files {
-				name := original
-				if target != "cs" {
-					name = strings.ReplaceAll(p.x(target, "outputFile", original), "\\", "/")
-				}
-				if name != original {
-					delete(files, original)
-				}
-				files[name] = p.textOutput(target, b)
-				if name != original {
-					break
-				}
+			rawFiles := p.code(target)
+			files = make(map[string][]byte, len(rawFiles))
+			for original, b := range rawFiles {
+				name := strings.ReplaceAll(p.x(target, "outputFile", original), "\\", "/")
+				files[name] = normalizeLF(b)
 			}
 		}
-		clean := len(selected) == 0 && p.boolean("outputSaver."+target, "cleanUpOutputDir", true)
+		clean := p.boolean(target, "cleanUpOutputDir", true)
 		paths := map[string]bool{}
 		for _, name := range slices.Sorted(maps.Keys(files)) {
-			validateOutput(dir, name, target)
+			validateOutput(dir, name)
 			canonical := strings.ToLower(name)
 			if paths[canonical] {
 				fail("output", "Duplicate file %s", name)
@@ -310,7 +241,7 @@ func (p *project) generate(stats M) {
 			ops = append(ops, plan{snapshot(was), file, b, false, false})
 		}
 		for _, name := range slices.Sorted(maps.Keys(old.Files)) {
-			validateOutput(dir, name, target)
+			validateOutput(dir, name)
 			if paths[strings.ToLower(name)] {
 				continue
 			}

@@ -25,22 +25,13 @@ func (p *project) checkExtras() {
 	if len(p.extra) == 0 {
 		return
 	}
-	keys := []string{"outputCodeDir", "outputDataDir", "outputFile", "fileEncoding", "lineEnding", "dataExporter", "outputSaver", "cleanUpOutputDir", "outputSaver.cleanUpOutputDir", "bin.fileExt", "pathValidator.rootDir", "code.lineEnding"}
-	for _, k := range []string{"filePattern", "sheetPattern", "tableNamespaceFormat", "tableNameFormat", "valueTypeNameFormat"} {
-		keys = append(keys, k, "tableImporter."+k)
-	}
-	for _, target := range append(codeTargets, "bin") {
-		keys = append(keys, target+".outputSaver", "outputSaver."+target+".cleanUpOutputDir")
-		if target != "bin" {
-			keys = append(keys, target+".fileEncoding")
-		}
+	keys := []string{"outputCodeDir", "outputDataDir", "outputFile", "cleanUpOutputDir", "bin.fileExt", "cs.vector"}
+	for _, target := range slices.Concat(codeTargets, []string{"bin"}) {
+		keys = append(keys, target+".cleanUpOutputDir")
 		if target == "bin" {
-			keys = append(keys, target+".outputDataDir")
+			keys = append(keys, "bin.outputDataDir")
 		} else {
-			keys = append(keys, target+".outputCodeDir")
-			if target != "cs" {
-				keys = append(keys, target+".outputFile")
-			}
+			keys = append(keys, target+".outputCodeDir", target+".outputFile")
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(p.extra)) {
@@ -48,21 +39,8 @@ func (p *project) checkExtras() {
 			unknown("option", k)
 		}
 	}
-}
-func (p *project) addVariant(key, value string) {
-	for _, k := range []string{key, "default"} {
-		p.variantChoices[k] = unique(p.variantChoices[k], value)
-	}
-}
-func (p *project) checkVariants() {
-	for _, k := range slices.Sorted(maps.Keys(p.variants)) {
-		choices, ok := p.variantChoices[k]
-		if !ok {
-			unknown("variant", k)
-		}
-		if v := p.variants[k]; !slices.Contains(choices, v) {
-			invalidVariant(k, v, choices)
-		}
+	if v, ok := p.extra["cs.vector"]; ok && v != "dotnet" && v != "unity" {
+		panic(M{"category": "cli", "code": "error.cli.invalid_option", "option": "cs.vector", "value": v, "expected": []string{"dotnet", "unity"}, "message": "Invalid cs.vector: " + v})
 	}
 }
 func (p *project) parseFilters() {
@@ -98,8 +76,4 @@ func (p *project) parseFilters() {
 			p.offset = n
 		}
 	}
-}
-
-func invalidVariant(k, v string, choices []string) {
-	panic(M{"category": "cli", "code": "error.cli.invalid_variant", "variant": k, "value": v, "expected": choices, "message": "Invalid variant " + k + "=" + v})
 }

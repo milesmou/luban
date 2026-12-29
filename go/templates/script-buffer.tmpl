@@ -7,11 +7,15 @@
 //------------------------------------------------------------------------------
 
 
-export class ByteBuf {
-    private readonly view: DataView;
+{{if .TS}}export interface Vector2 { readonly x: number; readonly y: number; }
+export interface Vector3 { readonly x: number; readonly y: number; readonly z: number; }
+
+{{end}}export class ByteBuf {
+{{if .TS}}    private readonly view: DataView;
     private pos: number;
     constructor(data: ArrayBuffer | Uint8Array) {
-        this.view = ArrayBuffer.isView(data)
+{{else}}    constructor(data) {
+{{end}}        this.view = ArrayBuffer.isView(data)
             ? new DataView(data.buffer, data.byteOffset, data.byteLength)
             : new DataView(data);
         this.pos = 0;
@@ -19,7 +23,7 @@ export class ByteBuf {
 
     get size() { return this.view.byteLength - this.pos; }
 
-    private take(n: number) {
+    {{if .TS}}private take(n: number){{else}}take(n){{end}} {
         if (n < 0 || n > this.size) throw new RangeError('Truncated Luban data at ' + this.pos);
         const start = this.pos;
         this.pos += n;
@@ -30,6 +34,8 @@ export class ByteBuf {
     readBool() { return this.readByte() !== 0; }
     readFloat() { return this.view.getFloat32(this.take(4), true); }
     readDouble() { return this.view.getFloat64(this.take(8), true); }
+    readVec2(){{if .TS}}: Vector2{{end}} { const x = this.readFloat(); return { x, y: this.readFloat() }; }
+    readVec3(){{if .TS}}: Vector3{{end}} { const x = this.readFloat(); const y = this.readFloat(); return { x, y, z: this.readFloat() }; }
 
     readShort() {
         const h = this.readByte();
@@ -40,7 +46,7 @@ export class ByteBuf {
     }
 
     // Integer payloads are big-endian. The prefix selects the encoded width.
-    private readCompact(h: number) {
+    {{if .TS}}private readCompact(h: number){{else}}readCompact(h){{end}} {
         if (h < 0x80) return h;
         if (h < 0xc0) return ((h & 0x3f) << 8) | this.readByte();
         if (h < 0xe0) return ((h & 0x1f) << 16) | this.view.getUint16(this.take(2));

@@ -42,6 +42,17 @@ class ByteBuf:
         var start := _take(8)
         return _bytes.decode_double(start) if start >= 0 else 0.0
 
+    func read_vec2() -> Vector2:
+        var x := read_float()
+        var y := read_float()
+        return Vector2(x, y)
+
+    func read_vec3() -> Vector3:
+        var x := read_float()
+        var y := read_float()
+        var z := read_float()
+        return Vector3(x, y, z)
+
     # Leading ones count big-endian payload bytes. Full-width escapes
     # are FF for short, F0 for int and FF for long.
     func _number(width: int) -> int:

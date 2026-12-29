@@ -6,10 +6,9 @@ import tempfile
 
 from openpyxl import Workbook
 
-from compat import example_files
-
 
 def check_agent(exe):
+    from regression import example_files
     with tempfile.TemporaryDirectory(prefix="luban-agent-") as folder:
         root = Path(folder)
         data = root / "Data"
@@ -51,29 +50,35 @@ def check_agent(exe):
         stats = call("-c", "cs", *selected, "-x", "outputCodeDir=Sample/Gen/all/cs",
                      "outputDataDir=Sample/Gen/all/bin")
         assert stats["tables"] == 1 and stats["records"] == 2
-        assert (sample / "Gen/all/cs/TLevel.cs").is_file()
-        assert (sample / "Gen/all/cs/TbLevel.cs").is_file()
+        assert list((sample / "Gen/all/cs").iterdir()) == [sample / "Gen/all/cs/Schema.cs"]
         assert (sample / "Gen/all/bin/tblevel.bin").is_file()
+        call("-c", "cs", *selected, "-x", "outputCodeDir=Sample/Gen/custom/cs",
+             "cs.outputFile=LevelSchema.cs", "outputDataDir=Sample/Gen/custom/bin")
+        assert (sample / "Gen/custom/cs/LevelSchema.cs").is_file()
         preview = call("-t", "client", "-c", "ts", "--dryRun")
         paths = {Path(c["path"]).as_posix() for c in preview["changes"]}
         assert {"Gen/client/ts/schema.ts", "Gen/client/bin/tbitem.bin"} <= paths
         assert not (root / "Gen").exists()
 
-        item, shop, buff = call("info", "Item", "Shop", "Buff")
+        item, shop, spawn = call("info", "Item", "Shop", "Spawn")
         assert item == call("info", "Item")
-        assert item["enums"]["Quality"] == {"COMMON": 1, "RARE": 2}
-        assert "beans" not in item and "enums" not in shop
+        assert "beans" not in item and "enums" not in item
         assert shop["dependencies"] == ["TbItem"]
-        assert buff["parents"]["Heal"] == "Effect" and "duration" in buff["beans"]["Heal"]
-        assert "Reward" not in buff["beans"]
+        assert spawn["fields"]["pos"] == "vec2" and spawn["fields"]["offset"] == "vec3#sep=:"
+        assert call("get", "Game") == [{"max_level": 80, "debug_mode": False}]
+        assert call("get", "Spawn", "1") == [{
+            "id": 1, "pos": {"x": 10.5, "y": 20}, "offset": {"x": 1, "y": -2.5, "z": 3},
+            "waypoints": [{"x": 0, "y": 0}, {"x": 5, "y": 10}],
+        }]
         assert [r["id"] for r in call("get", "Item", "1002", "9999", "1001")] == [1002, 1001]
-        assert call("get", "Item", "--where", "quality=稀有") == call("get", "Item", "1002")
+        assert call("get", "Item", "--where", "quality=RARE") == call("get", "Item", "1002")
         assert call("get", "Item", "--where", "quality=RARE", "--where", "price=20") == []
         assert call("get", "Item", "--offset", "1", "--limit", "1")[0]["id"] == 1002
         assert call("get", "Item", "--limit", "0") == []
         assert call("get", "Item", "--offset", "200") == []
         assert call("get", "Item", "--where", "note=null")[0]["id"] == 1001
         failure("get", "Item", "--where", "price=20", "-t", "client")
+        failure("get", "Spawn", "--where", "pos=10.5,20")
         failure("get", "Item", "--where", "x")
         failure("get", "Item", "--limit", "-1")
         failure("get", "Item", "--offset", "x")
@@ -86,9 +91,11 @@ def check_agent(exe):
         hits = {(r["table"], r.get("id"), r["field"]) for r in refs}
         assert {("TbShop", 1, "item_id"), ("TbShop", 2, "bonus_id"),
                 ("TbInventory", 9, "items[0]"), ("TbInventory", 9, "by_key[0].value")} <= hits, refs
-        assert any(r["field"].endswith(".item_id") for r in refs)
+        assert any(r["table"] == "TbBundleReward" and r["record"] == 1 and r["field"] == "item_id" for r in refs)
         assert call("refs", "Item", "0") == []
-        for option in ["--listTables", "--describe", "--query", "--id"]:
+        for option in ["--listTables", "--describe", "--query", "--id",
+                       "-v", "--verbose", "-i", "--includeTag", "-e", "--excludeTag",
+                       "-o", "--outputTable", "--defineGroup", "--dataVersion", "--variant"]:
             assert failure(option, "Item")["category"] == "cli"
         for target in ["cs-bin", "cs-dotnet-json", "typescript-bin", "typescript-json",
                        "javascript-bin", "javascript-json", "gdscript-json"]:
@@ -96,12 +103,17 @@ def check_agent(exe):
         for lang in ("cs", "ts", "js", "gd"):
             assert failure("-c", "gd", lang + "-json")["target"] == lang + "-json"
         assert failure("-d", "bin", "json")["expected"] == ["bin"]
-        for arg in ("json.compact=false", "json.fileExt=txt", "compact=true", "json.outputDataDir=Gen/json"):
+        for arg in ("json.compact=false", "json.fileExt=txt", "compact=true", "json.outputDataDir=Gen/json",
+                    "fileEncoding=utf8", "ts.fileEncoding=utf-16le", "lineEnding=crlf", "code.lineEnding=lf",
+                    "dataExporter=null", "outputSaver=null", "bin.outputSaver=null",
+                    "outputSaver.cleanUpOutputDir=false", "pathValidator.rootDir=.",
+                    "tableNameFormat=Config{0}", "valueTypeNameFormat=Row{0}",
+                    "tableImporter.tableNameFormat=Config{0}", "filePattern=#(.*)"):
             assert failure("-c", "ts", "-x", arg)["category"] == "cli"
+        bad_vec = failure("-c", "cs", "-x", "cs.vector=godot")
+        assert bad_vec["code"] == "error.cli.invalid_option" and bad_vec["expected"] == ["dotnet", "unity"]
         assert failure("-c", "ts", "-x", "outputCodeDr=bad")["option"] == "outputCodeDr"
         assert failure("-c", "ts", "-x", "ts.outputCodeDr=bad")["option"] == "ts.outputCodeDr"
-        assert failure("--variant", "TbNotic=en")["variant"] == "TbNotic"
-        assert failure("--variant", "TbNotice=eng")["expected"] == ["en"]
         assert not (root / "Gen").exists()
         call("-d", "bin")
         before = {p: p.read_bytes() for p in (root / "Gen").rglob("*") if p.is_file()}
@@ -112,7 +124,22 @@ def check_agent(exe):
         for args in [("-d", "bin"), ("-c", "ts"), ("-d", "bin", "--dryRun")]:
             err = failure("--dataDir", "Empty", *args)
             assert err["code"] == "error.schema.no_tables" and Path(err["dataDir"]) == root / "Empty"
-        write("Broken", '##var,id,a,b,c\n##type,int,int,"int#range=[0,3]",Quality\n,1,x,8,INVALID\n,2,y,2,COMMON\n')
+        for meta in ("__tables__.csv", "__beans__.csv", "__enums__.csv"):
+            meta_dir = root / ("Meta_" + meta.split(".")[0])
+            meta_dir.mkdir()
+            (meta_dir / meta).write_text("##var,full_name\n,X\n", encoding="utf8")
+            assert failure("--dataDir", str(meta_dir))["code"] == "error.schema.unsupported_definition_file"
+        for header, code in [
+            ("##var#mode=list,id", "error.schema.invalid_header_attr"),
+            ("##var#output=custom,id", "error.schema.invalid_header_attr"),
+            ("##var#grp=c,id", "error.schema.invalid_header_attr"),
+            ("##var#index=id+val,id,val", "error.schema.map_multi_index"),
+        ]:
+            bad_a1 = root / "BadA1"
+            bad_a1.mkdir(exist_ok=True)
+            (bad_a1 / "#T.csv").write_text(f"{header}\n##type,int,int\n,1,2\n", encoding="utf8")
+            assert failure("--dataDir", "BadA1")["code"] == code
+        write("Broken", '##var,id,a,b,c\n##type,int,int,"int#range=[0,3]","string#set=COMMON,RARE"\n,1,x,8,INVALID\n,2,y,2,COMMON\n')
         assert call("get", "Shop", "1")[0]["item_id"] == 1001
         assert call("refs", "Item", "1001") == refs
         report = call("-d", "bin", error=True)
@@ -146,65 +173,47 @@ def check_agent(exe):
         book.close()
         assert call("get", "First", "1") == [{"id": 1, "price": 5}]
         assert failure("get", "Second")["sheet"] == "Second"
-        # Exercise mixed automatic and explicit Excel inputs in a clean directory.
-        legacy = root / "Excel"
-        legacy.mkdir()
+
+        # Exercise Excel sheets with ##global, ##type-before-##var, helper columns and ignored _files.
+        excel_dir = root / "Excel"
+        excel_dir.mkdir()
         options = ["--dataDir", "Excel"]
-        (legacy / "_unused.xlsx").write_bytes(b"not a workbook")
-        (legacy / "__tables__.csv").write_text(
-            "##var,full_name,value_type,mode,read_schema_from_file,input\n"
-            ",TbGlobal,TGlobal,one,true,_Global.xlsx\n"
-            ",TbPlan,Plan,map,true,Plan@Plans.xlsx\n", encoding="utf8")
-        config = Workbook()
-        config.active.append(["##var#column", "##type", "##", None])
-        config.active.append(["limit", "int", None, 42])
-        config.save(legacy / "_Global.xlsx")
-        config.close()
+        (excel_dir / "_unused.xlsx").write_bytes(b"not a workbook")
         book = Workbook()
         plan = book.active
         plan.title = "Plan"
-        plan.append(["##type", "int", "int", "map,int,int"])
-        plan.append(["##var", "id", "type", "scores"])
-        plan.append(["##", "ID"])
-        plan.append(["##var", None, None, 3, 4, 5])
-        plan.merge_cells("D1:F1")
-        plan.merge_cells("D2:F2")
-        plan.append([None, 1, 2, 7, None, 0])
+        plan.append(["##type", "int", "int"])
+        plan.append(["##var", "id", "type"])
+        plan.append(["##", "ID", "类型"])
+        plan.append([None, 1, 2])
         plan.append([None, 2, 3])
-        plan.append([None] * 6 + [999])
+        plan.append([None, None, None, 999])
+        glb = book.create_sheet("Global")
+        glb.append(["##global", "##type", "##", None])
+        glb.append(["limit", "int", "上限", 42])
         skill = book.create_sheet("SkillType")
         skill.append(["##type", "int"])
         skill.append(["##var", "t_skill_type"])
         skill.append([None, 1])
-        book.save(legacy / "Plans.xlsx")
+        book.save(excel_dir / "Plans.xlsx")
+        book.close()
         assert call(*options)["records"] == 4
         assert call("get", "Global", *options) == [{"limit": 42}]
-        assert call("get", "Plan", *options) == [
-            {"id": 1, "type": 2, "scores": [[3, 7], [5, 0]]},
-            {"id": 2, "type": 3, "scores": []}]
+        assert call("get", "Plan", *options) == [{"id": 1, "type": 2}, {"id": 2, "type": 3}]
         assert call(*options, "-c", "ts", "-x", "outputDataDir=ExcelBin", "outputCodeDir=ExcelTS")["tables"] == 3
-        assert (root / "ExcelBin/tbplan.bin").read_bytes() == bytes([2, 1, 2, 2, 3, 7, 5, 0, 2, 3, 0])
-        assert call(*options, "-c", "cs", "--dryRun")["tables"] == 3
+        assert call(*options, "-c", "cs", "-x", "cs.vector=unity", "--dryRun")["tables"] == 3
         assert failure(*options, "-c", "cs", "--fieldNaming", "PascalCase", "--dryRun")["code"] == "error.def.field.csharp_name_conflict"
-        assert call("info", "Plan", *options)["bean"] == "Plan"
-        plan["F4"] = 3
-        book.save(legacy / "Plans.xlsx")
-        assert failure(*options)["row"] == 4
-        plan["F4"] = None
-        book.save(legacy / "Plans.xlsx")
-        assert failure(*options)["column"] == 6
-        book.close()
+        assert call("info", "Plan", *options)["bean"] == "TPlan"
+
         records = root / "Records"
         (records / "battle").mkdir(parents=True)
         (records / "#Guide.csv").write_text("##var,id\n##type,int\n,1\n", encoding="utf8")
         chapter = records / "battle/#TbChapter.csv"
-        chapter.write_text("##var,id,title,title@en\n##type,int,string,string\n,1,序章,Intro\n", encoding="utf8")
+        chapter.write_text("##var,id,title\n##type,int,string\n,1,序章\n", encoding="utf8")
         scope = ["--dataDir", "Records"]
         schema = call("schema", *scope)
         assert {t["fullName"]: t["valueType"] for t in schema["tables"]} == {
             "TbGuide": "TGuide", "battle.TbChapter": "battle.TChapter"}
-        assert call("get", "battle.Chapter", *scope, "--variant", "battle.TChapter.title=en")[0]["title"] == "Intro"
-        assert call("info", "Guide", *scope, "-x", "valueTypeNameFormat=Row{0}")["bean"] == "RowGuide"
         chapter.write_text("##var,id\n##type,int\n,bad\n", encoding="utf8")
         assert failure("get", "battle.Chapter", *scope)["fieldPath"].endswith("TChapter}.id")
 

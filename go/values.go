@@ -2,31 +2,35 @@ package main
 
 import (
 	"fmt"
-	"github.com/dlclark/regexp2"
 	"maps"
 	"math"
-	"os"
-	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
-	"unicode/utf16"
 )
 
+type vec2 struct {
+	X float32 `json:"x"`
+	Y float32 `json:"y"`
+}
+
+type vec3 struct {
+	X float32 `json:"x"`
+	Y float32 `json:"y"`
+	Z float32 `json:"z"`
+}
+
 type dtype struct {
-	alternatives []*dtype
-	pattern      *regexp2.Regexp
-	allowed      map[any]bool
-	bounds       *interval
-	refIndex     string
-	kind         string
-	nullable     bool
-	attrs        map[string]string
-	args         []*dtype
-	b            *bean
-	e            *enum
-	target       *table
+	pattern  *regexp.Regexp
+	allowed  map[any]bool
+	bounds   *interval
+	refIndex string
+	kind     string
+	nullable bool
+	attrs    map[string]string
+	args     []*dtype
+	target   *table
 }
 
 func (p *project) parseType(raw, space string) *dtype {
@@ -45,7 +49,7 @@ func (p *project) parseType(raw, space string) *dtype {
 			first, rest, ok := strings.Cut(raw, ",")
 			raw = ""
 			switch strings.Split(first, "#")[0] {
-			case "list", "array", "map", "set":
+			case "list", "map", "set":
 				if ok {
 					token = first
 					raw = rest
@@ -59,8 +63,8 @@ func (p *project) parseType(raw, space string) *dtype {
 		}
 		d.kind = strings.TrimRight(name, "?!")
 		switch d.kind {
-		case "bool", "byte", "short", "int", "long", "float", "double", "string", "datetime":
-		case "map", "array", "list", "set":
+		case "bool", "byte", "short", "int", "long", "float", "double", "string", "datetime", "vec2", "vec3":
+		case "map", "list", "set":
 			if d.kind == "map" {
 				key, rest, ok := strings.Cut(raw, ",")
 				if !ok {
@@ -76,82 +80,48 @@ func (p *project) parseType(raw, space string) *dtype {
 				}
 			}
 		default:
-			for _, n := range []string{join(space, d.kind), d.kind} {
-				if b := p.beans[n]; b != nil {
-					d.b = b
-					break
-				}
-				if e := p.enums[n]; e != nil {
-					d.e = e
-					break
-				}
-			}
-			if d.b == nil && d.e == nil {
-				coded("schema", "error.def.field.invalid_type", "Unknown type "+name)
-			}
+			coded("schema", "error.def.field.invalid_type", "Unknown type "+name)
 		}
 		if target, ok := d.attrs["ref"]; ok {
-			for _, spec := range strings.Split(strings.Trim(target, "{}()"), ",") {
-				spec = strings.TrimSpace(spec)
-				name := strings.TrimSuffix(spec, "?")
-				ref := &dtype{kind: d.kind, attrs: map[string]string{"ref": spec}}
-				if index, n, ok := strings.Cut(name, "@"); ok {
-					ref.refIndex = index
-					name = n
-				}
-				for _, t := range p.tables {
-					if t.name == name || t.name == join(space, name) {
-						ref.target = t
-						break
-					}
-				}
-				if ref.target == nil {
-					coded("validation", "error.validator.ref.missing", "Reference table not found: "+name)
-				}
-				d.alternatives = append(d.alternatives, ref)
+			spec := strings.TrimSpace(strings.Trim(target, "{}()"))
+			if strings.Contains(spec, ",") {
+				coded("validation", "error.validator.ref.invalid", "Multiple ref targets are not supported: "+target)
 			}
-			if len(d.alternatives) == 1 {
-				d.target = d.alternatives[0].target
-				d.refIndex = d.alternatives[0].refIndex
-				d.alternatives = nil
+			name := strings.TrimSuffix(spec, "?")
+			if index, n, hasIdx := strings.Cut(name, "@"); hasIdx {
+				d.refIndex = index
+				name = n
 			}
-
+			for _, t := range p.tables {
+				if t.name == name || t.name == join(space, name) {
+					d.target = t
+					break
+				}
+			}
+			if d.target == nil {
+				coded("validation", "error.validator.ref.missing", "Reference table not found: "+name)
+			}
 		}
 		return d
 	}
 	return next()
 }
-func (p *project) dependencies(t *table, b *bean, seen map[string]bool) {
-	if seen[b.name] {
-		return
-	}
-	seen[b.name] = true
+func (p *project) dependencies(t *table) {
 	var visit func(*dtype)
 	visit = func(d *dtype) {
-		for _, ref := range d.alternatives {
-			visit(ref)
-		}
 		if d.target != nil {
 			if p.active(t.groups) && !p.active(d.target.groups) {
 				coded("validation", "error.validator.ref.not_exported", d.target.name+" is not exported")
 			}
 			t.deps = unique(t.deps, d.target.name)
 		}
-		if d.b != nil {
-			p.dependencies(t, d.b, seen)
-		}
 		for _, arg := range d.args {
 			visit(arg)
 		}
 	}
-	for _, f := range b.fields {
+	for _, f := range t.fields {
 		if p.active(f.groups) {
 			visit(f.typ)
-		}
-	}
-	for _, c := range p.beans {
-		if c.parent == b.name {
-			p.dependencies(t, c, seen)
 		}
 	}
 }
@@ -170,18 +140,18 @@ func (l location) err(cat, code, msg string) {
 	}
 	e := l.t.s.source()
 	e["file"] = l.t.s.abs
-	suffix := strings.TrimPrefix(l.path, l.t.b.name)
+	suffix := strings.TrimPrefix(l.path, l.t.record)
 	if cat == "data" {
 		if code == "duplicate_key" {
 			l.path = l.t.name + suffix
-		} else {
-			l.path = "{" + l.t.b.name + "}." + l.field
+		} else if l.field != "" {
+			l.path = "{" + l.t.record + "}." + l.field
 			l.raw = l.t.s.cell(l.r, l.c)
 		}
 	}
 	if cat == "validation" {
 		l.path = l.t.name
-		if key := l.t.b.field(l.t.key); key != nil && l.t.mode == "map" {
+		if key := l.t.field(l.t.key); key != nil && l.t.mode == "map" {
 			l.path += "[" + l.t.s.cell(l.r, key.col) + "]"
 		}
 		l.path += suffix
@@ -189,20 +159,28 @@ func (l location) err(cat, code, msg string) {
 
 	e["row"] = r + 1
 	e["column"] = c + 1
-	e["fieldPath"] = l.path
-	e["field"] = l.field
+	if l.path != "" {
+		e["fieldPath"] = l.path
+	}
+	if l.field != "" {
+		e["field"] = l.field
+	}
 	e["value"] = l.raw
 	e["category"] = cat
 	e["code"] = "error." + cat + "." + code
 	if cat == "validation" {
-		e["code"] = "error.validator." + map[string]string{"ref": "ref.not_found", "range": "range.out_of_range", "size": "size.mismatch", "regex": "regex.mismatch", "set": "set.not_in_set", "not-default": "not_default", "path": "path.not_found", "index": "index.duplicate"}[code]
+		e["code"] = "error.validator." + map[string]string{"ref": "ref.not_found", "range": "range.out_of_range", "size": "size.mismatch", "regex": "regex.mismatch", "set": "set.not_in_set", "not-default": "not_default"}[code]
 	}
 	e["message"] = msg
 	if code == "ref" {
 		e["target"] = msg
 		e["message"] = fmt.Sprintf("%s = %s not found in %s", l.path, l.raw, msg)
 	}
-	l.typ.explain(e, code)
+	if l.typ != nil {
+		l.typ.explain(e, code)
+	} else if code == "invalid_row_marker" {
+		e["hint"] = "Leave column A empty for data rows, or prefix with # for comment rows"
+	}
 	panic(e)
 }
 
@@ -214,18 +192,6 @@ func (d *dtype) referenceExists(value string) bool {
 	if d.refIndex == "" {
 		return d.target.keys[d.target.key+"="+value] != 0
 	}
-	if d.target.mode == "one" {
-		for _, row := range d.target.rows {
-			if pairs, ok := row[d.refIndex].([]any); ok {
-				for _, v := range pairs {
-					if pair, ok := v.([]any); ok && fmt.Sprint(pair[0]) == value {
-						return true
-					}
-				}
-			}
-		}
-		return false
-	}
 	return d.target.keys[d.refIndex+"="+value] != 0
 }
 func (p *project) verify(d *dtype, l location, v any) {
@@ -235,7 +201,7 @@ func (p *project) verify(d *dtype, l location, v any) {
 	}
 }
 func isDefault(v any) bool {
-	return v == int64(0) || v == float64(0) || v == float32(0) || v == false || v == ""
+	return v == int64(0) || v == float64(0) || v == float32(0) || v == false || v == "" || v == vec2{} || v == vec3{}
 }
 func (p *project) validateValue(d *dtype, l location, v any) {
 	if v == nil {
@@ -248,13 +214,7 @@ func (p *project) validateValue(d *dtype, l location, v any) {
 		ok := true
 		switch k {
 		case "ref":
-			if len(d.alternatives) > 0 {
-				if !slices.ContainsFunc(d.alternatives, func(ref *dtype) bool {
-					return zero && strings.HasSuffix(ref.attrs["ref"], "?") || ref.referenceExists(value)
-				}) {
-					l.err("validation", "ref", d.alternatives[0].target.name)
-				}
-			} else if !zero || !strings.HasSuffix(a, "?") {
+			if !zero || !strings.HasSuffix(a, "?") {
 				if !d.referenceExists(value) {
 					l.err("validation", "ref", d.target.name)
 				}
@@ -268,45 +228,8 @@ func (p *project) validateValue(d *dtype, l location, v any) {
 			ok = !zero
 		case "set":
 			ok = d.allowed[v]
-			if !ok && d.e != nil {
-				for _, item := range d.e.items {
-					if item["value"] == v {
-						l.raw = fmt.Sprintf("%s(%v)", item["name"], v)
-						break
-					}
-				}
-			}
 		case "regex":
-			var err error
-			ok, err = d.pattern.MatchRunes(utf16Runes(value))
-			if err != nil {
-				l.err("validation", k, err.Error())
-			}
-		case "index":
-			seen := map[string]bool{}
-			for _, item := range v.([]any) {
-				obj, is := item.(M)
-				if !is || obj[a] == nil {
-					schemaErr("Unknown index %s", a)
-				}
-				key := fmt.Sprint(obj[a])
-				if seen[key] {
-					ok = false
-				}
-				seen[key] = true
-			}
-		case "path":
-			root := p.extra["pathValidator.rootDir"]
-			kind, pattern, _ := strings.Cut(a, ";")
-			if root == "" || strings.HasSuffix(kind, "?") && value == "" {
-				continue
-			}
-			file := strings.TrimPrefix(value, "res://")
-			if pattern != "" {
-				file = strings.ReplaceAll(pattern, "*", value)
-			}
-			_, e := os.Stat(filepath.Join(root, file))
-			ok = e == nil
+			ok = d.pattern.MatchString(value)
 		}
 		if !ok {
 			if a, yes := v.([]any); yes {
@@ -314,7 +237,7 @@ func (p *project) validateValue(d *dtype, l location, v any) {
 				for _, item := range a {
 					parts = append(parts, fmt.Sprint(item))
 				}
-				l.raw = "[" + strings.Join(parts, ",") + "," + "]"
+				l.raw = "[" + strings.Join(parts, ",") + "]"
 			}
 			l.err("validation", k, fmt.Sprintf("%s: %s failed %s=%s", l.path, value, k, a))
 		}
@@ -322,20 +245,16 @@ func (p *project) validateValue(d *dtype, l location, v any) {
 }
 func (p *project) read(d *dtype, l location) any {
 	l.typ = d
-	if strings.Count(l.path, ".") > 128 {
-		l.err("data", "parse_failed", "Recursive bean exceeds maximum depth")
-	}
 	s := l.raw
 	if d.kind != "string" {
 		s = strings.TrimSpace(s)
 	}
-	if d.nullable && ((s == "" && (d.b != nil || d.kind == "string")) || s == "null") {
+	if d.nullable && ((s == "" && (d.kind == "string" || d.kind == "vec2" || d.kind == "vec3")) || s == "null") {
 		return nil
 	}
 	var v any
 	var err error
-	switch {
-	case len(d.args) > 0:
+	if len(d.args) > 0 {
 		sep := d.attrs["sep"]
 		a := []any{}
 		var parts []string
@@ -372,58 +291,8 @@ func (p *project) read(d *dtype, l location) any {
 			}
 		}
 		v = a
-	case d.b != nil:
-		sep := d.b.sep
-		if sep == "" {
-			sep = ","
-		}
-		parts := strings.Split(s, sep)
-		b := d.b
-		m := M{}
-		if b.abstract {
-			b = p.beans[join(ns(b.name), parts[0])]
-			if !p.concreteSubtype(b, d.b) {
-				l.err("data", "parse_failed", "Invalid subtype "+parts[0])
-			}
-			m["$type"] = b.name
-			parts = parts[1:]
-		}
-		if len(parts) > len(b.fields) {
-			l.err("data", "bean", "Too many fields for "+b.name)
-		}
-		for i, f := range b.fields {
-			if p.action != "" && !p.active(f.groups) {
-				continue
-			}
-			sub := l
-			sub.path += "." + f.name
-			sub.raw = at(parts, i)
-			m[f.name] = p.read(f.typ, sub)
-		}
-		v = m
-	case d.e != nil:
-		var n int64
-		sep := d.attrs["sep"]
-		if sep == "" {
-			sep = "|"
-		}
-		for _, x := range strings.Split(s, sep) {
-			x = strings.TrimSpace(x)
-			i, ok := d.e.values[x]
-			if !ok && x != "" {
-				i, err = strconv.ParseInt(x, 10, 32)
-				if err != nil {
-					break
-				}
-				if !d.e.flags && !d.e.ids[i] {
-					l.err("data", "parse_failed", "Invalid enum value "+x)
-				}
-			}
-			n |= i
-		}
-		v = n
-	default:
-		if s == "" && d.kind != "string" {
+	} else {
+		if s == "" && d.kind != "string" && d.kind != "vec2" && d.kind != "vec3" {
 			s = "0"
 		}
 		switch d.kind {
@@ -479,7 +348,38 @@ func (p *project) read(d *dtype, l location) any {
 			}
 		case "datetime":
 			v, err = unixSeconds(s)
-
+		case "vec2", "vec3":
+			dim := 2
+			if d.kind == "vec3" {
+				dim = 3
+			}
+			var vals [3]float32
+			if s != "" {
+				sep := d.attrs["sep"]
+				if sep == "" {
+					sep = ","
+				}
+				parts := strings.Split(s, sep)
+				if len(parts) != dim {
+					l.err("data", "parse_failed", fmt.Sprintf("Expected %d components for %s", dim, d.kind))
+				}
+				for i, part := range parts {
+					x, e := strconv.ParseFloat(strings.TrimSpace(part), 64)
+					if e != nil {
+						err = e
+						break
+					}
+					if math.IsNaN(x) || math.IsInf(x, 0) || math.IsInf(float64(float32(x)), 0) {
+						l.err("data", "number", "Non-finite value")
+					}
+					vals[i] = float32(x)
+				}
+			}
+			if dim == 2 {
+				v = vec2{vals[0], vals[1]}
+			} else {
+				v = vec3{vals[0], vals[1], vals[2]}
+			}
 		}
 	}
 	if err != nil {
@@ -487,103 +387,6 @@ func (p *project) read(d *dtype, l location) any {
 	}
 	p.verify(d, l, v)
 	return v
-}
-func (p *project) column(t *table, f *field, r, end int) any {
-	s := t.s
-	l := location{t, r, f.col, t.b.name + "." + f.name, f.name, s.value(r, f.col), f.typ}
-	if f.typ.kind == "map" && f.end > f.col && !f.multi {
-		keys := -1
-		for i := s.varRow + 1; i < s.start; i++ {
-			if s.cell(i, 0) == "##var" {
-				keys = i
-				break
-			}
-		}
-		if keys < 0 {
-			schemaErr("Missing map keys for %s", f.name)
-		}
-		pairs := []any{}
-		seen := map[string]bool{}
-		for j := f.col; j <= f.end; j++ {
-			sub := l
-			sub.c = j
-			sub.r = keys
-			sub.raw = s.cell(keys, j)
-			if sub.raw == "" {
-				sub.err("data", "map", "Missing map key")
-			}
-			key := p.read(f.typ.args[0], sub)
-			id := fmt.Sprint(key)
-			if seen[id] {
-				sub.err("data", "parse_failed", "Duplicate key "+id)
-			}
-			seen[id] = true
-			sub.r = r
-			sub.raw = s.value(r, j)
-			if sub.raw == "" {
-				continue
-			}
-			sub.path += "[" + id + "]"
-			pairs = append(pairs, []any{key, p.read(f.typ.args[1], sub)})
-		}
-		p.verify(f.typ, l, pairs)
-		return pairs
-	}
-	if f.end == f.col && !f.multi {
-		return p.read(f.typ, l)
-	}
-	d := f.typ
-	if f.multi {
-		if len(d.args) != 1 {
-			schemaErr("Expected list %s", f.name)
-		}
-		d = d.args[0]
-	}
-	a := []any{}
-	for i := r; i < end; i++ {
-		sub := l
-		sub.r = i
-		sub.raw = s.value(i, f.col)
-		if f.multi {
-			empty := true
-			for j := f.col; j <= f.end; j++ {
-				if s.cell(i, j) != "" {
-					empty = false
-					break
-				}
-			}
-			if empty {
-				continue
-			}
-			sub.path += fmt.Sprintf("[%d]", len(a))
-		}
-		if d.b == nil {
-			a = append(a, p.read(d, sub))
-			continue
-		}
-		m := M{}
-		for j := f.col; j <= f.end; j++ {
-			key := s.cell(s.start-1, j)
-			field := d.b.field(key)
-			if field == nil {
-				schemaErr("Unknown field %s.%s", d.b.name, key)
-			}
-			if p.action != "" && !p.active(field.groups) {
-				continue
-			}
-			x := sub
-			x.c = j
-			x.raw = s.value(i, j)
-			x.path += "." + key
-			m[key] = p.read(field.typ, x)
-		}
-		a = append(a, m)
-	}
-	if !f.multi {
-		return a[0]
-	}
-	p.verify(f.typ, l, a)
-	return a
 }
 
 // Cells to the right of the field header can contain spreadsheet totals.
@@ -597,81 +400,77 @@ func (s *sheet) emptyRecord(r int) bool {
 	return true
 }
 func (p *project) validate(needed map[*table]bool) int {
+	books := map[string]*openBook{}
+	defer func() {
+		for _, ob := range books {
+			ob.close()
+		}
+	}()
 	count := 0
-	for _, main := range p.tables {
-		if needed != nil && !needed[main] {
+	for _, t := range p.tables {
+		if needed != nil && !needed[t] {
 			continue
 		}
-		for _, s := range main.inputs {
-			s.loadRows()
-			copyTable := *main
-			copyTable.s = s
-			t := &copyTable
-			multi := false
-			for _, f := range t.b.fields {
-				multi = multi || f.multi
+		s := t.s
+		s.loadRows(books)
+		for r := s.start; r < len(s.rows); r++ {
+			marker := s.cell(r, 0)
+			if strings.HasPrefix(marker, "#") || s.emptyRecord(r) {
+				continue
 			}
-			for r := s.start; r < len(s.rows); {
-				end := r + 1
-				if multi {
-					for end < len(s.rows) && s.cell(end, 1) == "" && s.cell(end, 0) == "" && !s.emptyRecord(end) {
-						end++
-					}
-				}
-				tag := s.cell(r, 0)
-				if strings.HasPrefix(tag, "##") || s.emptyRecord(r) || tag != "" && (len(p.opt["includeTag"]) > 0 && !slices.Contains(p.opt["includeTag"], tag) || slices.Contains(p.opt["excludeTag"], tag)) {
-					r = end
+			if marker != "" {
+				p.capture(func() {
+					location{t: t, r: r, c: 0, path: t.name, raw: marker}.err("data", "invalid_row_marker", "Column A of a data row must be empty or start with #")
+				})
+				continue
+			}
+			m := M{}
+			for _, f := range t.fields {
+				if needed != nil && !p.active(f.groups) {
 					continue
 				}
-				m := M{}
-				for _, f := range t.b.fields {
-					if needed != nil && !p.active(f.groups) {
-						continue
-					}
-					before := len(p.checks)
-					if !p.capture(func() { m[f.name] = p.column(t, f, r, end) }) {
-						p.checks = p.checks[:before]
-						if main.mode == "one" {
-							main.invalidIndex = true
-						}
+				before := len(p.checks)
+				l := location{t, r, f.col, t.record + "." + f.name, f.name, s.value(r, f.col), f.typ}
+				if !p.capture(func() { m[f.name] = p.read(f.typ, l) }) {
+					p.checks = p.checks[:before]
+					if t.mode == "one" {
+						t.invalidIndex = true
 					}
 				}
-				for _, index := range split(t.key) {
-					var values []any
-					keys := strings.Split(index, "+")
-					for _, k := range keys {
-						v, ok := m[k]
-						if !ok {
-							main.invalidIndex = true
-							break
-						}
-						values = append(values, v)
-					}
-					if len(values) != len(keys) {
-						continue
-					}
-					var id string
-					if len(values) == 1 {
-						id = index + "=" + fmt.Sprint(values[0])
-					} else {
-						id = index + "=" + string(encode(values))
-					}
-					if t.keys[id] != 0 {
-						f := t.b.field(keys[0])
-						p.capture(func() {
-							location{t, r, f.col, t.b.name + "." + f.name, f.name, s.value(r, f.col), f.typ}.err("data", "duplicate_key", "Duplicate key "+id)
-						})
-					}
-					t.keys[id] = len(main.rows) + 1
-				}
-				main.rows = append(main.rows, m)
-				count++
-				r = end
 			}
+			for _, index := range split(t.key) {
+				var values []any
+				keys := strings.Split(index, "+")
+				for _, k := range keys {
+					v, ok := m[k]
+					if !ok {
+						t.invalidIndex = true
+						break
+					}
+					values = append(values, v)
+				}
+				if len(values) != len(keys) {
+					continue
+				}
+				var id string
+				if len(values) == 1 {
+					id = index + "=" + fmt.Sprint(values[0])
+				} else {
+					id = index + "=" + string(encode(values))
+				}
+				if t.keys[id] != 0 {
+					f := t.field(keys[0])
+					p.capture(func() {
+						location{t, r, f.col, t.record + "." + f.name, f.name, s.value(r, f.col), f.typ}.err("data", "duplicate_key", "Duplicate key "+id)
+					})
+				}
+				t.keys[id] = len(t.rows) + 1
+			}
+			t.rows = append(t.rows, m)
+			count++
 		}
-		t := main
 		if t.mode == "one" && len(t.rows) != 1 {
-			main.invalidIndex = true
+			t.invalidIndex = true
 			p.capture(func() { coded("data", "error.data.singleton_count", t.name+" table mode=one, but size != 1") })
 		}
 	}
@@ -684,43 +483,16 @@ func (p *project) validate(needed map[*table]bool) int {
 	return count
 }
 
-func utf16Runes(text string) []rune {
-	units := make([]rune, 0, len(text))
-	for _, r := range text {
-		if r > 0xffff {
-			hi, lo := utf16.EncodeRune(r)
-			units = append(units, hi, lo)
-		} else {
-			units = append(units, r)
-		}
-	}
-	return units
-}
-
-func compilePattern(s string) *regexp2.Regexp {
-	// .NET regex operates on UTF-16 code units, including in literal patterns.
-	var pattern strings.Builder
-	for _, r := range s {
-		if r > 0xffff {
-			hi, lo := utf16.EncodeRune(r)
-			fmt.Fprintf(&pattern, "\\u%04x\\u%04x", hi, lo)
-		} else {
-			pattern.WriteRune(r)
-		}
-	}
-	re, e := regexp2.Compile(pattern.String(), regexp2.None)
+func compilePattern(s string) *regexp.Regexp {
+	re, e := regexp.Compile(s)
 	if e != nil {
-		coded("schema", "error.def.field.invalid_type", fmt.Sprintf("Invalid regular expression %s: %s", s, e))
+		coded("validation", "error.validator.regex.invalid", fmt.Sprintf("Invalid regular expression %s: %s", s, e))
 	}
-	re.MatchTimeout = 2 * time.Second
 	return re
 }
 
 func (d *dtype) checkDefinition() {
 	d.compileValidators()
-	for _, ref := range d.alternatives {
-		ref.checkDefinition()
-	}
 	invalid := func(code, detail string) { coded("validation", "error.validator."+code, detail) }
 	if t := d.target; t != nil {
 		key := d.refIndex
@@ -738,37 +510,14 @@ func (d *dtype) checkDefinition() {
 				invalid("ref.list_invalid_index", t.name+"."+key)
 			}
 		case "one":
-			if key == "" {
-				invalid("ref.singleton_index", t.name)
-			}
+			invalid("ref.singleton_unsupported", t.name)
 		}
-		f := t.b.field(key)
+		f := t.field(key)
 		if f == nil {
 			invalid("ref.index_missing", t.name+"."+key)
 		}
-		keyType := f.typ
-		code := "ref.type_mismatch_" + t.mode + "_key"
-		if t.mode == "one" {
-			if keyType.kind != "map" {
-				invalid("ref.index_not_map", key)
-			}
-			keyType = keyType.args[0]
-			code = "ref.type_mismatch_map_index"
-		}
-		if d.kind != keyType.kind {
-			invalid(code, d.kind+" cannot reference "+t.name+"."+key)
-		}
-	}
-	if key := d.attrs["index"]; key != "" {
-		if len(d.args) != 1 {
-			invalid("index.unsupported_type", d.kind)
-		}
-		b := d.args[0].b
-		if b == nil {
-			invalid("index.not_bean", d.kind)
-		}
-		if b.field(key) == nil {
-			invalid("index.not_exist", b.name+"."+key)
+		if d.kind != f.typ.kind {
+			invalid("ref.type_mismatch_"+t.mode+"_key", d.kind+" cannot reference "+t.name+"."+key)
 		}
 	}
 	for _, child := range d.args {

@@ -1,0 +1,105 @@
+public sealed class ByteBuf
+{
+    private readonly byte[] _bytes;
+    private int _pos;
+
+    public ByteBuf(byte[] bytes)
+    {
+        _bytes = bytes ?? throw new System.ArgumentNullException(nameof(bytes));
+    }
+
+    public int Size => _bytes.Length - _pos;
+
+    private int Take(int count)
+    {
+        if (count < 0 || count > Size)
+            throw new System.InvalidOperationException("Truncated Luban data at " + _pos);
+        int start = _pos;
+        _pos += count;
+        return start;
+    }
+
+    public byte ReadByte() => _bytes[Take(1)];
+
+    public bool ReadBool()
+    {
+        byte flag = ReadByte();
+        if (flag > 1) throw new System.InvalidOperationException("Invalid Luban boolean");
+        return flag == 1;
+    }
+
+    public float ReadFloat()
+    {
+        int i = Take(4);
+        if (System.BitConverter.IsLittleEndian) return System.BitConverter.ToSingle(_bytes, i);
+        byte[] tmp = { _bytes[i + 3], _bytes[i + 2], _bytes[i + 1], _bytes[i] };
+        return System.BitConverter.ToSingle(tmp, 0);
+    }
+
+    public double ReadDouble()
+    {
+        int i = Take(8);
+        if (System.BitConverter.IsLittleEndian) return System.BitConverter.ToDouble(_bytes, i);
+        byte[] tmp = { _bytes[i + 7], _bytes[i + 6], _bytes[i + 5], _bytes[i + 4], _bytes[i + 3], _bytes[i + 2], _bytes[i + 1], _bytes[i] };
+        return System.BitConverter.ToDouble(tmp, 0);
+    }
+
+    public short ReadShort()
+    {
+        int h = ReadByte();
+        if (h < 0x80) return (short)h;
+        if (h < 0xc0) return (short)(((h & 0x3f) << 8) | ReadByte());
+        if (h == 0xff) return (short)((ReadByte() << 8) | ReadByte());
+        throw new System.InvalidOperationException("Invalid Luban short");
+    }
+
+    private int ReadCompact(int h)
+    {
+        if (h < 0x80) return h;
+        if (h < 0xc0) return ((h & 0x3f) << 8) | ReadByte();
+        if (h < 0xe0) return ((h & 0x1f) << 16) | (ReadByte() << 8) | ReadByte();
+        return ((h & 0x0f) << 24) | (ReadByte() << 16) | (ReadByte() << 8) | ReadByte();
+    }
+
+    public int ReadInt()
+    {
+        int h = ReadByte();
+        if (h < 0xf0) return ReadCompact(h);
+        if (h != 0xf0) throw new System.InvalidOperationException("Invalid Luban int");
+        int i = Take(4);
+        return (_bytes[i] << 24) | (_bytes[i + 1] << 16) | (_bytes[i + 2] << 8) | _bytes[i + 3];
+    }
+
+    public int ReadSize()
+    {
+        int n = ReadInt();
+        if (n < 0) throw new System.InvalidOperationException("Negative Luban size");
+        return n;
+    }
+
+    public long ReadLong()
+    {
+        int h = ReadByte();
+        if (h < 0xf0) return ReadCompact(h);
+        long high;
+        if (h < 0xf8) high = h & 7;
+        else if (h < 0xfc) high = ((h & 3) << 8) | ReadByte();
+        else if (h < 0xfe) high = ((h & 1) << 16) | (ReadByte() << 8) | ReadByte();
+        else if (h == 0xfe) high = (ReadByte() << 16) | (ReadByte() << 8) | ReadByte();
+        else
+        {
+            int hi = Take(4);
+            high = (_bytes[hi] << 24) | (_bytes[hi + 1] << 16) | (_bytes[hi + 2] << 8) | _bytes[hi + 3];
+        }
+        int lo = Take(4);
+        uint low = (uint)((_bytes[lo] << 24) | (_bytes[lo + 1] << 16) | (_bytes[lo + 2] << 8) | _bytes[lo + 3]);
+        return (high << 32) | low;
+    }
+
+    public string ReadString()
+    {
+        int len = ReadSize();
+        int start = Take(len);
+        return len == 0 ? string.Empty : System.Text.Encoding.UTF8.GetString(_bytes, start, len);
+    }
+}

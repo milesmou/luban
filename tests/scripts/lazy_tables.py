@@ -22,7 +22,7 @@ def write(path, body):
 
 
 def generate():
-    write("Data/#Item.csv", "##var#output=goods,id,price\n##type,int,int\n,1,21\n")
+    write("Data/#Item.csv", "##var,id,price\n##type,int,int\n,1,21\n")
     write("Data/#Shop.csv", "##var,id,item\n##type,int,int#ref=TbItem\n,1,1\n")
     write("Data/#Alpha.csv", "##var,id,beta\n##type,int,int#ref=TbBeta\n,1,1\n")
     write("Data/#Beta.csv", "##var,id,alpha\n##type,int,int#ref=TbAlpha\n,1,1\n")
@@ -32,13 +32,7 @@ def generate():
     assert schema["version"] == 2 and schema["target"] == "all"
     assert "TbItem" in {t["name"] for t in schema["tables"]}
     run(*base)
-    run(*base, "-c", "cs", "-d", "bin", "--dataVersion", "v1",
-        "-x", "outputCodeDir=cs/versioned", "-x", "outputDataDir=cs/versionedData",
-        "--topModule", "versioned")
     for lang in ["cs", "ts", "js", "gd"]:
-        if lang == "gd":
-            run(*base, "-c", lang, "--dataVersion", "v1",
-                "-x", f"outputCodeDir={lang}/versioned", f"outputDataDir={lang}/versionedData")
         run(*base, "-c", lang, "-d", "bin", "-x", f"outputCodeDir={lang}/gen",
             "-x", f"outputDataDir={lang}/data")
 
@@ -54,8 +48,6 @@ def check_defaults():
     assert not validation.stderr and len(validation.stdout.splitlines()) == 1
     stats = json.loads(validation.stdout)
     assert stats["ok"] and stats["tables"] == stats["records"] == 5
-    verbose = call("-v")
-    assert verbose.stderr and json.loads(verbose.stdout) == stats
     preview = json.loads(call("-c", "ts", "--dryRun").stdout)
     assert preview["dryRun"] and preview["created"] == 6
     assert len(preview["changes"]) == 6 and all(c["action"] == "create" for c in preview["changes"])
@@ -69,17 +61,16 @@ def check_defaults():
         assert not gen.exists()
     call("-c", "ts")
     assert (gen / "all/ts/schema.ts").exists()
-    assert (gen / "all/bin/goods.bin").read_bytes() == (root / "cs/data/goods.bin").read_bytes()
+    assert (gen / "all/bin/tbitem.bin").read_bytes() == (root / "cs/data/tbitem.bin").read_bytes()
     stats = json.loads(call("-c", "ts").stdout)
     assert stats["reused"] == 5 and stats["unchanged"] == 6 and stats["created"] == 0
     call("-t", "client", "-c", "cs", "js", "gd")
-    assert {p.name for p in (gen / "client").iterdir()} == {
-        "cs", "js", "gd", "bin"}
-    assert (gen / "client/bin/goods.bin").read_bytes() == (root / "gd/data/goods.bin").read_bytes()
+    assert {p.name for p in (gen / "client").iterdir()} == {"cs", "js", "gd", "bin"}
+    assert (gen / "client/bin/tbitem.bin").read_bytes() == (root / "gd/data/tbitem.bin").read_bytes()
     call("-t", "server", "-c", "cs", "-x", "outputCodeDir=codeonly")
-    assert (root / "codeonly/Tables.cs").is_file() and not (gen / "server").exists()
+    assert list((root / "codeonly").iterdir()) == [root / "codeonly/Schema.cs"] and not (gen / "server").exists()
     call("-t", "server", "-c", "cs", "-x", "outputCodeDir=codeonly", "outputDataDir=customData")
-    assert (root / "customData/goods.bin").exists()
+    assert (root / "customData/tbitem.bin").exists()
     call("-t", "../outside", "-d", "bin", status=1)
     assert not (root / "outside").exists()
     call("-d", "bin", "--dryRun", cwd=root / "Data")
@@ -99,15 +90,16 @@ def check_agent():
         return result.stdout
 
     help_text = subprocess.run([exe, "--help"], cwd=root, capture_output=True, check=True).stderr
-    assert b"--defineGroup" in help_text and b"--manager" in help_text and b"--where" in help_text and b"--query" not in help_text
-    # Removed flags must fail with a machine-readable CLI error, even without an error-format switch.
+    assert b"--manager" in help_text and b"--where" in help_text and b"##global" in help_text
+    # Removed flags must fail with a machine-readable CLI error.
     for flag in ["--dependencies", "-f", "--forceLoadTableDatas", "--incremental", "--incremental=false", "--strict",
-                 "--errorFormat", "--locale", "--help-all", "--tableSchema", "--beanSchema", "--enumSchema"]:
+                 "--errorFormat", "--locale", "--help-all", "--tableSchema", "--beanSchema", "--enumSchema",
+                 "-v", "--verbose", "-i", "--includeTag", "-e", "--excludeTag",
+                 "-o", "--outputTable", "--defineGroup", "--dataVersion", "--variant"]:
         assert flag.encode() not in help_text.split()
         error = invoke(flag, status=1)["errors"][0]
         assert error["category"] == "cli" and "Unknown option" in error["message"], error
     invoke()
-    invoke("--defineGroup", "c", "s", "e:optional")
     tables = json.loads(invoke("list"))
     assert len(tables) == 5
     assert {"name": "TbItem", "file": "#Item.csv", "key": "id"} in tables
@@ -121,7 +113,9 @@ def check_agent():
     assert not json.loads(invoke("get", "Item", "2"))
     schema = json.loads(invoke("schema"))
     assert {t["name"] for t in schema["tables"]} == {t["name"] for t in tables}
-    item = next(b for b in schema["beans"] if b["name"] == "TItem")
+    assert "beans" not in schema and "enums" not in schema
+    item = next(t for t in schema["tables"] if t["name"] == "TbItem")
+    assert item["valueType"] == "TItem"
     assert [(f["name"], f["type"]) for f in item["fields"]] == [("id", "int"), ("price", "int")]
     for ns in ["blue", "red"]:
         write(f"Names/{ns}/#Item.csv", "##var,id\n##type,int\n,1\n")
@@ -132,24 +126,16 @@ def check_agent():
     assert invoke("--dataDir", "Names", "-c", "cs", status=1)["errors"][0]["code"] == "error.def.table.duplicate_name"
     for arg in ["--invalid", "--describe", "get", "info"]:
         assert invoke(arg, status=1)["errors"][0]["category"] == "cli"
-    args = ["-d", "bin", "-x", "outputDataDir=out", "--dataVersion", "1.0"]
+    args = ["-d", "bin", "-x", "outputDataDir=out"]
     invoke(*args, "--dryRun")
     assert not (root / "out").exists()
     write("out/manual.cs", "keep")
     invoke(*args)
     folder = root / "out"
     assert not (folder / ".luban-manifest.json").exists()
-    assert (folder / "luban.version").read_text() == "1.0"
     before = {p: p.stat().st_mtime_ns for p in folder.iterdir()}
     assert json.loads(invoke(*args))["reused"] == 5
     assert all(p.stat().st_mtime_ns == m for p, m in before.items())
-    # Legacy no-output modes must leave an existing output and its manifest untouched.
-    for option in ["dataExporter=null", "outputSaver=null", "bin.outputSaver=null"]:
-        invoke("-d", "bin", "-x", "outputDataDir=out", "-x", option)
-        assert set(folder.iterdir()) == set(before)
-        assert all(p.stat().st_mtime_ns == m for p, m in before.items())
-    invoke("-d", "bin", "-x", "outputDataDir=ignored", "-x", "dataExporter=null")
-    assert not (root / "ignored").exists()
     # A change to one CSV should not invalidate the other tables.
     item = root / "Data/#Item.csv"
     original = item.read_bytes()
@@ -157,22 +143,22 @@ def check_agent():
     run(exe, "--dataDir", "Data")
     changed = json.loads(invoke(*args))
     assert changed["reused"] == 4 and changed["updated"] == 1
-    assert (folder / "goods.bin").read_bytes() != (root / "cs/data/goods.bin").read_bytes()
+    assert (folder / "tbitem.bin").read_bytes() != (root / "cs/data/tbitem.bin").read_bytes()
     item.write_bytes(original)
     run(exe, "--dataDir", "Data")
-    invoke(*args, "-o", "TbItem")
-    assert (folder / "tbshop.bin").is_file()
     # External updates to generated bin files (e.g. from Git) can be overwritten cleanly.
-    write("out/goods.bin", "from-teammate")
+    write("out/tbitem.bin", "from-teammate")
     overwritten = json.loads(invoke(*args))
     assert overwritten["updated"] == 1 and overwritten["reused"] == 4
-    assert (folder / "goods.bin").read_bytes() == (root / "cs/data/goods.bin").read_bytes()
+    assert (folder / "tbitem.bin").read_bytes() == (root / "cs/data/tbitem.bin").read_bytes()
+    # Keep obsolete outputs when cleanUpOutputDir=false is specified.
+    invoke(*args, "-x", "bin.fileExt=dat", "-x", "bin.cleanUpOutputDir=false")
+    assert (folder / "tbshop.bin").exists() and (folder / "tbshop.dat").exists()
     preview = json.loads(invoke(*args, "-x", "bin.fileExt=dat", "--dryRun"))
-    assert preview["created"] == 5 and preview["deleted"] == 5
-    assert (folder / "tbshop.bin").exists()
+    assert preview["deleted"] == 5
     invoke(*args, "-x", "bin.fileExt=dat")
     assert not (folder / "tbshop.bin").exists()
-    assert not (folder / "goods.bin").exists()
+    assert not (folder / "tbitem.bin").exists()
     assert (folder / "manual.cs").read_text() == "keep"
     invoke("-d", "bin", "json", "-x", "outputDataDir=shared", status=1)
     assert not (root / "shared").exists()
@@ -184,7 +170,7 @@ def check_agent():
     write("Escape/#Escape.csv", "##var#output=../escape,id\n##type,int\n,1\n")
     result = subprocess.run([exe, "--dataDir", "Escape", "-t", "all", "-d", "bin",
                              "-x", "outputDataDir=unsafe"], cwd=root, capture_output=True)
-    assert result.returncode == 1 and not (root / "escape.bin").exists()
+    assert result.returncode == 1 and json.loads(result.stderr)["errors"][0]["code"] == "error.schema.invalid_header_attr" and not (root / "escape.bin").exists()
     # Exercise all registered code targets together with isolated output directories.
     targets = ["cs", "ts", "js", "gd"]
     for removed in ["cs-json", "ts-json", "js-json", "gd-json", "schema-json", "cs-simple-json", "cs-newtonsoft-json", "cs-editor-json"]:
@@ -203,12 +189,12 @@ def check_agent():
 
 def check_data_formats():
     base = [exe, "--dataDir", "Data", "-t", "all"]
-    default_bin = (root / "cs/data/goods.bin").read_bytes()
+    default_bin = (root / "cs/data/tbitem.bin").read_bytes()
     for target in ("ts", "js", "gd"):
-        assert (root / target / "data/goods.bin").read_bytes() == default_bin
+        assert (root / target / "data/tbitem.bin").read_bytes() == default_bin
     for suffix in ("bytes", ".bytes", "dat"):
         run(*base, "-d", "bin", "-x", f"bin.fileExt={suffix}", "-x", "outputDataDir=custom")
-        output = root / "custom" / ("goods." + suffix.lstrip("."))
+        output = root / "custom" / ("tbitem." + suffix.lstrip("."))
         assert output.read_bytes() == default_bin
     for target in ("json", "bin-offset", "json2", "json-convert"):
         result = subprocess.run([*base, "-d", target, "-x", "outputDataDir=removed"], cwd=root, capture_output=True)
@@ -256,7 +242,7 @@ def check_positions():
     write("Parse/#Item.csv", "##var,id\n##type,int\n,abc\n")
     err = error("Parse")
     assert (err["row"], err["column"], err["field"], err["value"]) == (3, 2, "id", "abc"), err
-    write("Vertical/#Global.csv", '##column#mode=one,##type,##,\nsize,"int#range=[1,5]",value,9\n')
+    write("Vertical/#Global.csv", '##global,##type,##,\nsize,"int#range=[1,5]",value,9\n')
     err = error("Vertical")
     assert (err["row"], err["column"]) == (2, 4), err
     write("Refs/#Item.csv", "##var,id\n##type,int\n,1\n")
@@ -285,13 +271,10 @@ def check_positions():
 
 
 def csharp():
-    for source in (repo / "tests/runtime/csharp").glob("*.cs"):
-        shutil.copy(source, root / "cs")
     write("cs/Test.csproj", """<Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup>
   <TargetFramework>net10.0</TargetFramework>
   <OutputType>Exe</OutputType>
-  <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 </PropertyGroup>
 </Project>""")
     write("cs/Program.cs", """
@@ -302,31 +285,30 @@ using cfg;
 void Check(bool ok) { if (!ok) throw new Exception("Failed table cache check"); }
 int reads = 0;
 bool fail = false;
-Luban.ByteBuf Read(string file) {
+byte[] ReadBytes(string file) {
     reads++;
-    if (fail && file == "goods") throw new IOException();
-    return new Luban.ByteBuf(File.ReadAllBytes($"cs/data/{file}.bin"));
+    if (fail && file == "tbitem") throw new IOException();
+    return File.ReadAllBytes($"cs/data/{file}.bin");
 }
-try { new versioned.Tables(Read, "old"); throw new Exception(); } catch (InvalidOperationException) { }
-var version = File.ReadAllText("cs/versionedData/luban.version");
-Check(new versioned.Tables(Read, true, version).TbItem[1].price == 21);
+var eager = new Tables(ReadBytes);
+Check(reads == 5 && eager.TbItem[eager.TbShop[eager.TbOrder[1].shop].item].price == 21);
+var viaBuf = new Tables(f => new ByteBuf(File.ReadAllBytes($"cs/data/{f}.bin")));
+Check(viaBuf.TbItem[1].price == 21);
 reads = 0;
-var eager = new Tables(Read);
-Check(reads == 5 && eager.TbOrder[1].shop_Ref.item_Ref.price == 21);
-reads = 0;
-var t = new Tables(Read, lazy: true);
+var t = new Tables(ReadBytes, lazy: true);
 Check(reads == 0 && !t.IsLoaded("TbOrder"));
 var first = t.TbOrder;
-Check(first == t.Load("TbOrder") && first[1].shop_Ref.item_Ref == t.TbItem[1] && reads == 3);
-Check(t.TbAlpha[1].beta_Ref.alpha_Ref == t.TbAlpha[1] && reads == 5);
-Check(t.Unload("TbItem") && !t.IsLoaded("TbOrder") && t.IsLoaded("TbAlpha"));
+Check(first == t.Load("TbOrder") && reads == 1 && !t.IsLoaded("TbShop") && !t.IsLoaded("TbItem"));
+Check(t.TbItem[t.TbShop[first[1].shop].item].price == 21 && reads == 3);
+Check(t.TbAlpha[1].beta == 1 && t.TbBeta[1].alpha == 1 && reads == 5);
+Check(t.Unload("TbItem") && !t.IsLoaded("TbItem") && t.IsLoaded("TbOrder") && t.IsLoaded("TbAlpha"));
 Check(!t.Unload("TbItem"));
 fail = true;
-try { t.Load("TbOrder"); throw new Exception(); } catch (IOException) { }
-Check(!t.IsLoaded("TbOrder") && !t.IsLoaded("TbShop") && t.IsLoaded("TbAlpha"));
+try { t.Load("TbItem"); throw new Exception(); } catch (IOException) { }
+Check(!t.IsLoaded("TbItem") && t.IsLoaded("TbShop") && t.IsLoaded("TbAlpha"));
 fail = false;
-Check(t.TbOrder[1].shop_Ref.item_Ref != first[1].shop_Ref.item_Ref);
-Check(t.Unload("TbBeta") && !t.IsLoaded("TbAlpha"));
+Check(t.TbItem[1].price == 21 && t.IsLoaded("TbItem"));
+Check(t.Unload("TbBeta") && !t.IsLoaded("TbBeta") && t.IsLoaded("TbAlpha"));
 t.UnloadAll();
 Check(!t.IsLoaded("TbShop"));
 reads = 0;
@@ -351,16 +333,47 @@ def scripts():
         title = "Aé中文🌙" * 20 if i else ""
         rows.append(f",{i+1},{small},{num},{v},true,255,-1.25,3.125,{title},1|128|-2")
     write("Reader/#Probe.csv", "\n".join(rows) + "\n")
-    write("Reader/#Score.csv", "##var#mode=list#index=uid+stage,uid,stage,points\n"
+    write("Reader/#Score.csv", "##list#index=uid+stage,uid,stage,points\n"
                                "##type,int,int,int\n,1,2,200\n")
     base = [exe, "--dataDir", "Reader", "-t", "all"]
     run(*base)
+    run(*base, "-c", "cs", "-x", "outputCodeDir=cs/probe", "outputDataDir=cs/probeData")
+    write("cs/Probe.csproj", """<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup>
+  <TargetFramework>net10.0</TargetFramework>
+  <OutputType>Exe</OutputType>
+  <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+</PropertyGroup>
+<ItemGroup><Compile Include="ProbeProgram.cs;probe/**/*.cs"/></ItemGroup>
+</Project>""")
+    vals_cs = ", ".join(f"{v}L" for v in values)
+    write("cs/ProbeProgram.cs", f"""
+using System;
+using System.IO;
+using System.Linq;
+using cfg;
+
+long[] values = new long[] {{ {vals_cs} }};
+short[] smalls = new short[] {{ 127, 128, 16383, 16384, -32768, 32767 }};
+var tables = new Tables(f => File.ReadAllBytes($"cs/probeData/{{f}}.bin"));
+if (tables.TbScore.Get(1, 2).points != 200) throw new Exception("score mismatch");
+for (int i = 0; i < values.Length; i++) {{
+    var row = tables.TbProbe.Get(i + 1);
+    long v = values[i];
+    int wantNum = (v >= int.MinValue && v <= int.MaxValue) ? (int)v : -1;
+    string wantTitle = i == 0 ? "" : string.Concat(Enumerable.Repeat("Aé中文🌙", 20));
+    if (row.small != smalls[i % 6] || row.num != wantNum || row.wide != v || !row.flag ||
+        row.octet != 255 || row.ratio != -1.25f || row.cost != 3.125 || row.title != wantTitle ||
+        row.items.Count != 3 || row.items[0] != 1 || row.items[1] != 128 || row.items[2] != -2)
+        throw new Exception($"C# ByteBuf boundary mismatch at {{i}}: wide={{row.wide}}");
+}}
+Console.WriteLine("C# ByteBuf OK");
+""")
+    run("dotnet", "run", "--project", "cs/Probe.csproj")
     run(*base, "-c", "gd", "-x", "outputCodeDir=gd/probe", "outputDataDir=gd/probeData")
     for lang in ("ts", "js"):
         run(*base, "-c", lang, "-d", "bin", "-x", f"outputCodeDir={lang}/probe",
             "-x", f"outputDataDir={lang}/probeData")
-        run(exe, "--dataDir", "Data", "-c", lang, "-d", "bin", "--dataVersion", "v1",
-            "-x", f"outputCodeDir={lang}/versioned", "-x", f"outputDataDir={lang}/versionedData")
     write("ts/readonly.ts", """
 import { TbItem } from "./gen/schema"
 import { TbScore } from "./probe/schema"
@@ -374,7 +387,7 @@ export function checkTypes(table: TbItem, scores: TbScore) {
 }
 """)
     run(shutil.which("tsc.cmd") or "tsc", "--strict", "--target", "ES2017", "--lib", "ES2017",
-        "--module", "commonjs", "ts/readonly.ts", "ts/probe/schema.ts", "ts/versioned/schema.ts")
+        "--module", "commonjs", "ts/readonly.ts", "ts/probe/schema.ts")
     write("js/package.json", '{"type":"module"}')
     write("test.mjs", """
 import assert from 'node:assert/strict';
@@ -382,6 +395,7 @@ import fs from 'node:fs';
 globalThis.TextDecoder = globalThis.TextEncoder = globalThis.Buffer = undefined;
 for (const lang of ['js', 'ts']) {
     const {Tables, ByteBuf} = await import('./' + lang + '/gen/schema.js');
+    assert.deepEqual(Tables.getTableNames().sort(), ['tbalpha', 'tbbeta', 'tbitem', 'tborder', 'tbshop']);
     const probe = await import('./' + lang + '/probe/schema.js');
     const values = """ + str(values) + """;
     const raw = fs.readFileSync(lang + '/probeData/tbprobe.bin');
@@ -391,8 +405,8 @@ for (const lang of ['js', 'ts']) {
     const tables = new probe.Tables(file => file === 'tbprobe'
         ? input : new probe.ByteBuf(fs.readFileSync(lang + '/probeData/' + file + '.bin')));
     const table = tables.TbProbe;
+    assert.equal(tables.TbScore.get(1, 2).points, 200);
     if (lang === 'ts') {
-        assert.equal(tables.TbScore.get(1, 2).points, 200);
         assert.throws(() => tables.TbScore.getDataList().pop(), TypeError);
     }
     assert.equal(input.size, 0);
@@ -416,9 +430,9 @@ for (const lang of ['js', 'ts']) {
     let reads = 0, fail = false;
     const read = file => {
         ++reads;
-        if (fail && file === 'goods') throw Error('missing');
+        if (fail && file === 'tbitem') throw Error('missing');
         const bytes = fs.readFileSync(lang + '/data/' + file + '.bin');
-        return new ByteBuf(new Uint8Array(bytes).buffer);
+        return new Uint8Array(bytes).buffer;
     };
     const eager = new Tables(read);
     if (lang === 'ts') {
@@ -426,56 +440,55 @@ for (const lang of ['js', 'ts']) {
         assert.throws(() => eager.TbItem.getDataMap().clear(), TypeError);
     }
     assert.equal(reads, 5);
-    assert.equal(eager.TbOrder.get(1).shop_ref.item_ref.price, 21);
+    assert.equal(eager.TbItem.get(eager.TbShop.get(eager.TbOrder.get(1).shop).item).price, 21);
     reads = 0;
     const t = new Tables(read, true);
     assert.equal(reads, 0);
     const first = t.TbOrder;
     assert.equal(t.load('TbOrder'), first);
-    assert.equal(first.get(1).shop_ref.item_ref, t.TbItem.get(1));
+    assert.equal(reads, 1);
+    assert(!t.isLoaded('TbShop') && !t.isLoaded('TbItem'));
+    assert.equal(t.TbItem.get(t.TbShop.get(first.get(1).shop).item).price, 21);
     assert.equal(reads, 3);
-    assert.equal(t.TbAlpha.get(1).beta_ref.alpha_ref, t.TbAlpha.get(1));
+    assert.equal(t.TbAlpha.get(1).beta, 1);
+    assert.equal(t.TbBeta.get(1).alpha, 1);
     assert.equal(reads, 5);
-    assert(t.unload('TbItem') && !t.isLoaded('TbOrder') && t.isLoaded('TbAlpha'));
+    assert(t.unload('TbItem') && !t.isLoaded('TbItem') && t.isLoaded('TbOrder') && t.isLoaded('TbAlpha'));
     fail = true;
-    assert.throws(() => t.load('TbOrder'), /missing/);
-    assert(!t.isLoaded('TbOrder') && !t.isLoaded('TbShop') && t.isLoaded('TbAlpha'));
+    assert.throws(() => t.load('TbItem'), /missing/);
+    assert(!t.isLoaded('TbItem') && t.isLoaded('TbShop') && t.isLoaded('TbAlpha'));
     fail = false;
-    assert.notEqual(t.TbOrder.get(1).shop_ref.item_ref, first.get(1).shop_ref.item_ref);
-    assert(t.unload('TbAlpha') && !t.isLoaded('TbBeta'));
+    assert.equal(t.TbItem.get(1).price, 21);
+    assert(t.unload('TbAlpha') && !t.isLoaded('TbAlpha') && t.isLoaded('TbBeta'));
     t.unloadAll();
     assert(!t.isLoaded('TbItem'));
     reads = 0;
     t.loadAll();
     t.loadAll();
     assert.equal(reads, 5);
-    const versioned = await import('./' + lang + '/versioned/schema.js');
-    assert.throws(() => versioned.Tables.createAsync(async () => {}, 'wrong'), /version/);
-    for (const api of [{Tables, ByteBuf}, versioned]) {
-        let calls = 0, broken = true;
-        const readAsync = async file => {
-            ++calls;
-            if (broken && file === 'goods') throw new Error('offline');
-            return new api.ByteBuf(fs.readFileSync(lang + '/data/' + file + '.bin'));
-        };
-        const a = api.Tables.createAsync(readAsync, api === versioned ? 'v1' : undefined);
-        await assert.rejects(a.loadAsync('TbOrder'), /offline/);
-        assert(!a.isLoaded('TbShop'));
-        broken = false;
-        calls = 0;
-        const [order, shop] = await Promise.all([a.loadAsync('TbOrder'), a.loadAsync('TbShop')]);
-        assert.equal(calls, 3);
-        assert.equal(order.get(1).shop_ref, shop.get(1));
-        await a.loadManyAsync(['TbAlpha', 'TbBeta']);
-        assert.equal(a.TbAlpha.get(1).beta_ref.alpha_ref, a.TbAlpha.get(1));
-        assert.notEqual(await a.reloadAsync('TbOrder'), order);
-        a.unloadMany(['TbItem', 'TbAlpha']);
-        assert(!a.isLoaded('TbOrder') && !a.isLoaded('TbBeta'));
-        const pending = a.loadAsync('TbOrder');
-        a.unload('TbItem');
-        await assert.rejects(pending, /cancelled/);
-        assert(!a.isLoaded('TbOrder'));
-    }
+    let calls = 0, broken = true;
+    const readAsync = async file => {
+        ++calls;
+        if (broken && file === 'tbitem') throw new Error('offline');
+        return fs.readFileSync(lang + '/data/' + file + '.bin');
+    };
+    const a = Tables.createAsync(readAsync);
+    await assert.rejects(a.loadAsync('TbItem'), /offline/);
+    assert(!a.isLoaded('TbItem'));
+    broken = false;
+    calls = 0;
+    const [order, shop, item] = await Promise.all([a.loadAsync('TbOrder'), a.loadAsync('TbShop'), a.loadAsync('TbItem')]);
+    assert.equal(calls, 3);
+    assert.equal(item.get(shop.get(order.get(1).shop).item).price, 21);
+    await a.loadManyAsync(['TbAlpha', 'TbBeta']);
+    assert.equal(a.TbAlpha.get(1).beta, 1);
+    assert.notEqual(await a.reloadAsync('TbOrder'), order);
+    a.unloadMany(['TbItem', 'TbAlpha']);
+    assert(!a.isLoaded('TbItem') && !a.isLoaded('TbAlpha') && a.isLoaded('TbOrder') && a.isLoaded('TbBeta'));
+    const pending = a.loadAsync('TbItem');
+    a.unload('TbItem');
+    await assert.rejects(pending, /cancelled/);
+    assert(!a.isLoaded('TbItem'));
     console.log(lang + ' OK');
 }
 """)
@@ -495,9 +508,6 @@ func read(file):
     return FileAccess.get_file_as_bytes("res://gd/data/%s.bin" % file)
 
 func _initialize():
-    var versioned = preload("res://gd/versioned/schema.gd").CfgTables
-    assert(versioned.check_version(FileAccess.get_file_as_string("res://gd/versionedData/luban.version")))
-    assert(not versioned.check_version("old"))
     var eager = Tables.new(read)
     assert(reads == 5 and eager.tbItem.get_item(1).price == 21)
     reads = 0
@@ -511,6 +521,7 @@ func _initialize():
     t.load_all()
     assert(reads == 7)
     var probe = preload("res://gd/probe/schema.gd").CfgTables.new(func(f): return FileAccess.get_file_as_bytes("res://gd/probeData/%s.bin" % f))
+    assert(probe.tbScore.get_item(1, 2).points == 200)
     var values = @VALUES@
     for i in values.size():
         var row = probe.tbProbe.get_item(i + 1)
@@ -519,7 +530,7 @@ func _initialize():
         assert(row.num == (values[i] if values[i] >= -2147483648 and values[i] <= 2147483647 else -1))
         assert(row.flag and row.octet == 255 and row.ratio == -1.25 and row.cost == 3.125)
         assert(row.title == ("Aé中文🌙".repeat(20) if i else "") and row.items == [1,128,-2])
-    var bytes = read("goods")
+    var bytes = read("tbitem")
     var attempts = [bytes.slice(0, bytes.size()-1), bytes + PackedByteArray([0]), bytes]
     var retry = Tables.new(func(_f): return attempts.pop_front(), true)
     assert(retry.tbItem == null and not retry.is_loaded("TbItem"))
@@ -545,4 +556,7 @@ with tempfile.TemporaryDirectory(prefix="luban-lazy-") as folder:
     check_positions()
     csharp()
     values = scripts()
-    godot(values)
+    if os.environ.get("GODOT") or shutil.which("godot"):
+        godot(values)
+    else:
+        print("GDScript skipped (godot not found)")

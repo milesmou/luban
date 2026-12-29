@@ -34,9 +34,7 @@ jobs:
           go mod verify
           go vet ./...
           go test ./...
-      - name: Cross-compile and verify shared release archive
-        run: python3 -X utf8 scripts/package.py
-      - name: Cross-compile and package npm targets
+      - name: Cross-compile release archive and npm packages
         env:
           TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
@@ -46,8 +44,10 @@ jobs:
           else
             VERSION="0.0.0-dev"
           fi
-          python3 -X utf8 scripts/package_npm.py --version "$VERSION"
-          ./go/bin/npm/luban-linux-x64/bin/luban --version
+          python3 -X utf8 scripts/package.py --version "$VERSION"
+          ACTUAL_VER=$(./go/bin/npm/luban-linux-x64/bin/luban --version 2>&1)
+          echo "$ACTUAL_VER"
+          [[ "$ACTUAL_VER" == "Luban ${VERSION} (Go)" ]]
       - uses: actions/upload-artifact@v6
         with:
           name: luban

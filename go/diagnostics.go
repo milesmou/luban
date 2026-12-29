@@ -24,21 +24,17 @@ func (p *project) capture(fn func()) (ok bool) {
 func (d *dtype) explain(e M, code string) {
 	e["expectedType"] = d.kind
 	hint := "Use a value of type " + d.kind
-	if d.e != nil {
-		var names []string
-		for _, item := range d.e.items {
-			names = append(names, item["name"].(string))
-		}
-		e["expected"] = names
-		hint = "Use a declared enum name, alias or value"
-	}
 	switch code {
 	case "duplicate_key":
 		hint = "Use a unique key"
+	case "map":
+		hint = "Provide alternating key and value entries for map fields"
+	case "number":
+		hint = "Use a finite numeric value"
 	case "ref":
 		e["expected"] = d.attrs[code]
 		hint = "Use an existing key in the referenced table"
-	case "range", "size", "regex", "index", "path", "not-default":
+	case "range", "size", "regex", "not-default":
 		e["expected"] = d.attrs[code]
 		hint = "Check the " + code + " constraint"
 	case "set":
@@ -52,6 +48,10 @@ func (d *dtype) explain(e M, code string) {
 			hint = "Use yyyy-M-d or yyyy-M-d HH:mm:ss (UTC+8)"
 		case "bool":
 			hint = "Use true or false"
+		case "vec2":
+			hint = "Use x,y (two numbers)"
+		case "vec3":
+			hint = "Use x,y,z (three numbers)"
 		}
 	}
 	e["hint"] = hint

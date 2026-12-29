@@ -49,6 +49,42 @@ const (
 	elapsed
 )
 
+type openBook struct {
+	file     *excelize.File
+	mac      bool
+	styles   []excelFormat
+	hasDates bool
+}
+
+func openExcel(path string) *openBook {
+	book, e := excelize.OpenFile(path)
+	check(e)
+	props, e := book.GetWorkbookProps()
+	check(e)
+	ob := &openBook{
+		file: book,
+		mac:  props.Date1904 != nil && *props.Date1904,
+	}
+	for id := 0; ; id++ {
+		style, e := book.GetStyle(id)
+		if e != nil {
+			break
+		}
+		kind := classifyFormat(style)
+		ob.styles = append(ob.styles, kind)
+		if kind != numeric {
+			ob.hasDates = true
+		}
+	}
+	return ob
+}
+
+func (ob *openBook) close() {
+	if ob != nil && ob.file != nil {
+		ob.file.Close()
+	}
+}
+
 func classifyFormat(style *excelize.Style) excelFormat {
 	if style.CustomNumFmt == nil {
 		n := style.NumFmt
@@ -113,8 +149,10 @@ func excelText(serial float64, mac bool, kind excelFormat) string {
 }
 
 // Excel stores dates as numbers. Only date-formatted cells are timestamps.
-func normalizeDates(book *excelize.File, name string, rows [][]string, mac bool) {
-	styles := map[int]excelFormat{0: numeric}
+func normalizeDates(ob *openBook, name string, rows [][]string) {
+	if !ob.hasDates {
+		return
+	}
 	for i, row := range rows {
 		for j, value := range row {
 			serial, e := strconv.ParseFloat(value, 64)
@@ -123,22 +161,21 @@ func normalizeDates(book *excelize.File, name string, rows [][]string, mac bool)
 			}
 			cell, e := excelize.CoordinatesToCellName(j+1, i+1)
 			check(e)
-			id, e := book.GetCellStyle(name, cell)
+			id, e := ob.file.GetCellStyle(name, cell)
 			check(e)
-			kind, known := styles[id]
-			if !known {
-				style, e := book.GetStyle(id)
-				check(e)
+			kind := numeric
+			if id >= 0 && id < len(ob.styles) {
+				kind = ob.styles[id]
+			} else if style, err := ob.file.GetStyle(id); err == nil {
 				kind = classifyFormat(style)
-				styles[id] = kind
 			}
 			if kind != numeric {
-				typ, e := book.GetCellType(name, cell)
+				typ, e := ob.file.GetCellType(name, cell)
 				check(e)
 				if typ == excelize.CellTypeSharedString || typ == excelize.CellTypeInlineString || typ == excelize.CellTypeBool {
 					continue
 				}
-				rows[i][j] = excelText(serial, mac, kind)
+				rows[i][j] = excelText(serial, ob.mac, kind)
 			}
 		}
 	}

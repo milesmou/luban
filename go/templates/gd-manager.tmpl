@@ -1,8 +1,5 @@
 class {{.Manager}}:
-{{if .Version}}    const DATA_VERSION = {{.Version}}
-    static func check_version(version: String) -> bool:
-        return version == DATA_VERSION
-{{end}}    var _loader: Callable
+    var _loader: Callable
     var _cache: Dictionary = {}
 {{range .Tables}}    var {{.Prop}}: {{.Type}}:
         get: return load_table("{{.Name}}")

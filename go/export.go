@@ -3,20 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
-
-	"maps"
 	"slices"
 	"strings"
-	"unicode/utf16"
 )
-
-func typeID(name string) int32 {
-	var v int32
-	for _, c := range utf16.Encode([]rune(name)) {
-		v = 31*v + int32(c)
-	}
-	return v
-}
 
 type buffer struct{ bytes.Buffer }
 
@@ -56,20 +45,7 @@ func (p *project) binary(w *buffer, d *dtype, v any) {
 			return
 		}
 	}
-	switch {
-	case d.b != nil:
-		b := d.b
-		m := v.(M)
-		if b.abstract {
-			b = p.beans[m["$type"].(string)]
-			w.number(int64(typeID(b.name)), 4)
-		}
-		for _, f := range b.fields {
-			if p.active(f.groups) {
-				p.binary(w, f.typ, m[f.name])
-			}
-		}
-	case len(d.args) > 0:
+	if len(d.args) > 0 {
 		a := v.([]any)
 		w.size(len(a))
 		for _, x := range a {
@@ -81,34 +57,37 @@ func (p *project) binary(w *buffer, d *dtype, v any) {
 				}
 			}
 		}
+		return
+	}
+	switch d.kind {
+	case "string":
+		x := v.(string)
+		w.size(len(x))
+		w.WriteString(x)
+	case "bool":
+		w.flag(v.(bool))
+	case "byte":
+		w.WriteByte(byte(v.(int64)))
+	case "float", "double", "vec2", "vec3":
+		check(binary.Write(w, binary.LittleEndian, v))
+	case "short":
+		w.number(v.(int64), 2)
+	case "long", "datetime":
+		w.number(v.(int64), 8)
 	default:
-		switch d.kind {
-		case "string":
-			x := v.(string)
-			w.size(len(x))
-			w.WriteString(x)
-		case "bool":
-			w.flag(v.(bool))
-		case "byte":
-			w.WriteByte(byte(v.(int64)))
-		case "float", "double":
-			check(binary.Write(w, binary.LittleEndian, v))
-		case "short":
-			w.number(v.(int64), 2)
-		case "long", "datetime":
-			w.number(v.(int64), 8)
-		default:
-			w.number(v.(int64), 4)
-		}
+		w.number(v.(int64), 4)
 	}
 }
 
 func (p *project) binData(t *table) []byte {
-	d := &dtype{b: t.b}
 	var w buffer
 	w.size(len(t.rows))
 	for _, row := range t.rows {
-		p.binary(&w, d, row)
+		for _, f := range t.fields {
+			if p.active(f.groups) {
+				p.binary(&w, f.typ, row[f.name])
+			}
+		}
 	}
 	return w.Bytes()
 }
@@ -159,12 +138,9 @@ func (p *project) info(t *table) M {
 		}
 	}
 	slices.Sort(users)
-	for _, f := range t.b.fields {
+	for _, f := range t.fields {
 		fields[f.name] = f.raw
 		m := M{}
-		if len(f.tags) > 0 {
-			m["tags"] = f.tags
-		}
 		put(m, "comment", f.comment)
 		if len(f.groups) > 0 {
 			m["groups"] = f.groups
@@ -174,7 +150,7 @@ func (p *project) info(t *table) M {
 		}
 	}
 	info := t.summary()
-	info["bean"] = t.b.name
+	info["bean"] = t.record
 	info["mode"] = t.mode
 	info["fields"] = fields
 	info["dependencies"] = t.deps
@@ -186,94 +162,31 @@ func (p *project) info(t *table) M {
 	if len(t.groups) > 0 {
 		info["groups"] = t.groups
 	}
-	p.relatedTypes(info, t.b)
 	return info
 }
-func (p *project) sortedBeans() []*bean {
-	names := slices.SortedFunc(maps.Keys(p.beans), func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
-	var all []*bean
-	seen := map[string]bool{}
-	var add func(*bean)
-	add = func(b *bean) {
-		if seen[b.name] || !p.active(b.groups) {
-			return
-		}
-		seen[b.name] = true
-		if b.parent != "" {
-			add(p.beans[b.parent])
-		}
-		all = append(all, b)
-		for _, child := range names {
-			if p.beans[child].parent == b.name {
-				add(p.beans[child])
-			}
-		}
-	}
-	for _, name := range names {
-		if p.beans[name].parent == "" {
-			add(p.beans[name])
-		}
-	}
-	return all
-}
 func (p *project) describe() M {
-	tables, beans, enums := []M{}, []M{}, []M{}
-	base := func(name, c string, g []string, s *sheet) M {
-		m := M{"name": short(name), "fullName": name, "namespace": ns(name), "source": s.source(), "groups": append([]string{}, g...)}
-		put(m, "comment", c)
-		return m
-	}
+	tables := []M{}
 	for _, t := range p.visible() {
-		m := base(t.name, t.comment, t.groups, t.src)
-		put(m, "variant", t.variant)
-		if len(t.tags) > 0 {
-			m["tags"] = t.tags
+		m := M{
+			"name":           short(t.name),
+			"fullName":       t.name,
+			"namespace":      ns(t.name),
+			"source":         t.s.source(),
+			"groups":         append([]string{}, t.groups...),
+			"valueType":      t.record,
+			"mode":           t.mode,
+			"index":          t.key,
+			"outputDataFile": t.out,
 		}
-		m["valueType"] = t.b.name
-		m["mode"] = t.mode
-		m["index"] = t.key
-		m["inputFiles"] = t.inputFiles()
-		m["readSchemaFromFile"] = t.b.src == t.s
-		m["outputDataFile"] = t.out
-		tables = append(tables, m)
-	}
-	for _, b := range p.sortedBeans() {
-		m := base(b.name, b.comment, b.groups, b.src)
-		m["isAbstract"] = b.abstract
-		put(m, "parent", b.parent)
-		if b.abstract {
-			var children []string
-			for _, n := range p.order {
-				if p.beans[n].parent == b.name {
-					children = append(children, n)
-				}
-			}
-			m["children"] = children
-		}
+		put(m, "comment", t.comment)
 		fields := []M{}
-		for _, f := range b.fields {
-			item := M{"name": f.name, "type": f.raw, "hostType": f.host, "groups": append([]string{}, f.groups...)}
-			if len(f.variants) > 0 {
-				item["variants"] = f.variants
-			}
-			if len(f.tags) > 0 {
-				item["tags"] = f.tags
-			}
+		for _, f := range t.fields {
+			item := M{"name": f.name, "type": f.raw, "groups": append([]string{}, f.groups...)}
 			put(item, "comment", f.comment)
 			fields = append(fields, item)
 		}
 		m["fields"] = fields
-		beans = append(beans, m)
+		tables = append(tables, m)
 	}
-	for _, name := range slices.Sorted(maps.Keys(p.enums)) {
-		e := p.enums[name]
-		if !p.active(e.groups) {
-			continue
-		}
-		m := base(name, e.comment, e.groups, e.src)
-		m["items"] = e.items
-		m["isFlags"] = e.flags
-		enums = append(enums, m)
-	}
-	return M{"version": 2, "target": p.target, "manager": p.manager, "topModule": p.module, "groups": p.groups, "tables": tables, "beans": beans, "enums": enums}
+	return M{"version": 2, "target": p.target, "manager": p.manager, "topModule": p.module, "groups": p.groups, "tables": tables}
 }

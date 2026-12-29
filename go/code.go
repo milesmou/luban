@@ -3,8 +3,6 @@ package main
 import (
 	"embed"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 	"text/template"
 )
@@ -80,27 +78,23 @@ func (g *generator) managerCode() {
 	var tables []M
 	var files []string
 	for _, t := range g.visible() {
-		var deps []string
-		for _, name := range t.deps {
-			deps = append(deps, quote(short(name)))
-		}
 		file := quote(t.out)
 		files = append(files, file)
 		typ := t.name
 		if g.lang == "gd" || g.lang == "js" {
 			typ = flatName(t.name)
 		}
-		tables = append(tables, M{"Type": typ, "Name": short(t.name), "Prop": camel(short(t.name)), "File": file, "Refs": strings.Join(deps, ", ")})
-	}
-	version := g.opt.val("dataVersion", "")
-	if version != "" {
-		version = quote(version)
+		tables = append(tables, M{"Type": typ, "Name": short(t.name), "Prop": camel(short(t.name)), "File": file})
 	}
 	name := g.manager
 	if g.lang == "gd" {
 		name = pas(strings.ReplaceAll(g.module, ".", "_")) + name
 	}
-	g.render(g.lang+"-manager", M{"Tables": tables, "Manager": name, "Version": version, "Files": strings.Join(files, ", ")})
+	tmpl := g.lang + "-manager"
+	if g.lang == "js" || g.lang == "ts" {
+		tmpl = "script-manager"
+	}
+	g.render(tmpl, M{"TS": g.ts, "Tables": tables, "Manager": name, "Files": strings.Join(files, ", ")})
 }
 func (p *project) code(lang string) map[string][]byte {
 	g := &generator{project: p, lang: lang, ts: lang == "ts"}
@@ -115,22 +109,14 @@ func (p *project) code(lang string) map[string][]byte {
 	g.checkNames()
 	switch g.lang {
 	case "cs":
-		return g.csharp()
+		g.csharp()
+		return map[string][]byte{"Schema.cs": g.take()}
 	case "gd":
 		g.godot()
 	default:
 		g.script()
 	}
 	return map[string][]byte{"schema." + g.lang: g.take()}
-}
-func (g *generator) enumerations() []*enum {
-	var out []*enum
-	for _, key := range slices.Sorted(maps.Keys(g.enums)) {
-		if g.active(g.enums[key].groups) {
-			out = append(out, g.enums[key])
-		}
-	}
-	return out
 }
 func (g *generator) ann(t string) string {
 	if g.ts {
@@ -161,10 +147,6 @@ func (g *generator) namespace(n string) func() {
 func (g *generator) jsType(d *dtype) string {
 	var s string
 	switch {
-	case d.b != nil:
-		s = g.jsName(d.b.name)
-	case d.e != nil:
-		s = g.jsName(d.e.name)
 	case d.kind == "set":
 		s = "Set<" + g.jsType(d.args[0]) + ">"
 	case d.kind == "map":
@@ -172,9 +154,21 @@ func (g *generator) jsType(d *dtype) string {
 	case len(d.args) > 0:
 		s = g.jsType(d.args[0]) + "[]"
 	case d.kind == "string":
-		s = "string"
+		if raw := d.attrs["set"]; raw != "" {
+			var parts []string
+			for _, item := range strings.Split(raw, ",") {
+				parts = append(parts, quote(item))
+			}
+			s = "(" + strings.Join(parts, " | ") + ")"
+		} else {
+			s = "string"
+		}
 	case d.kind == "bool":
 		s = "boolean"
+	case d.kind == "vec2":
+		s = "Vector2"
+	case d.kind == "vec3":
+		s = "Vector3"
 	default:
 		s = "number"
 	}
@@ -188,13 +182,6 @@ func (g *generator) jsRead(d *dtype) string {
 		a := *d
 		a.nullable = false
 		return "(src.readBool() ? " + g.jsRead(&a) + " : undefined)"
-	}
-	if d.b != nil {
-		n := g.jsName(d.b.name)
-		if d.b.abstract {
-			return n + ".constructorFrom(src)"
-		}
-		return "new " + n + "(src)"
 	}
 	if len(d.args) > 0 {
 		source := "Array.from({length: src.readSize()})"
@@ -212,61 +199,26 @@ func (g *generator) jsRead(d *dtype) string {
 		return expr
 	}
 	kind := pas(d.kind)
-	if d.e != nil {
-		kind = "Int"
-	}
 	if d.kind == "long" || d.kind == "datetime" {
 		kind = "LongAsNumber"
 	}
-	return "src.read" + kind + "()"
+	expr := "src.read" + kind + "()"
+	if g.ts && d.kind == "string" && d.attrs["set"] != "" {
+		expr += " as " + g.jsType(d)
+	}
+	return expr
 }
 func (g *generator) script() {
-	g.render(g.lang+"-buffer", nil)
+	g.render("script-buffer", M{"TS": g.ts})
 	if g.ts {
 		g.render("ts-map", nil)
 	}
-	for _, e := range g.enumerations() {
-		end := g.namespace(e.name)
-		if g.ts {
-			g.line("export enum %s {", g.declaration(e.name))
-		} else {
-			g.line("export const %s = {", g.declaration(e.name))
-		}
-		for _, i := range e.items {
-			g.line("  %s %s %v,", i["name"], map[bool]string{true: "=", false: ":"}[g.ts], i["value"])
-		}
-		g.line("}")
-		end()
-	}
-	for _, b := range g.sortedBeans() {
-		end := g.namespace(b.name)
-		name := g.declaration(b.name)
-		parent := ""
-		if b.parent != "" {
-			parent = " extends " + g.jsName(b.parent)
-		}
-		mod := ""
-		if g.ts && b.abstract {
-			mod = "abstract "
-		}
-		g.line("export %sclass %s%s {", mod, name, parent)
-		if b.abstract {
-			g.line("  static constructorFrom(src%s)%s { switch (src.readInt()) {", g.ann("ByteBuf"), g.ann(name))
-			for _, c := range g.sortedBeans() {
-				if g.concreteSubtype(c, b) {
-					id := typeID(c.name)
-					g.line("    case %v: return new %s(src)", id, g.jsName(c.name))
-				}
-			}
-			g.line("    default: throw new Error('Invalid subtype')\n  }}")
-		}
-		var init, resolve []string
-		if parent != "" {
-			init = append(init, "super(src)")
-			resolve = append(resolve, "super.resolve(tables)")
-		}
-		for _, f := range b.fields {
-			if f.host != b.name || !g.active(f.groups) {
+	for _, t := range g.visible() {
+		end := g.namespace(t.record)
+		g.line("export class %s {", g.declaration(t.record))
+		var init []string
+		for _, f := range t.fields {
+			if !g.active(f.groups) {
 				continue
 			}
 			n := g.fieldName(f.name)
@@ -275,34 +227,8 @@ func (g *generator) script() {
 				g.line("  readonly %s: %s", n, g.jsType(d))
 			}
 			init = append(init, "this."+n+" = "+g.jsRead(d))
-			if t := d.target; t != nil && t.mode == "map" && len(d.args) == 0 {
-				if g.ts {
-					g.line("  %s_ref: %s | undefined", n, g.jsName(t.b.name))
-				}
-				key := "this." + n
-				if g.ts && d.nullable {
-					key += "!"
-				}
-				resolve = append(resolve, "this."+n+"_ref = tables."+short(t.name)+".get("+key+")")
-			}
-			if d.b != nil {
-				resolve = append(resolve, "if (this."+n+") this."+n+".resolve(tables)")
-			}
-			if len(d.args) > 0 {
-				child := d.args[len(d.args)-1]
-				if child.b != nil {
-					resolve = append(resolve, "this."+n+".forEach(v => v.resolve(tables))")
-				}
-				if key := d.attrs["index"]; key != "" {
-					if g.ts {
-						g.line("  readonly %s_Index: Map<%s,%s>", n, g.jsType(child.b.field(key).typ), g.jsType(child))
-					}
-					init = append(init, "this."+n+"_Index = new Map(this."+n+".map(v => [v."+g.fieldName(key)+",v]))")
-				}
-			}
 		}
-		g.line("  constructor(src%s) {\n    %s\n  }", g.ann("ByteBuf"), strings.Join(init, "\n    "))
-		g.line("  resolve(tables%s) {\n    %s\n  }\n}", g.ann(g.manager), strings.Join(resolve, "\n    "))
+		g.line("  constructor(src%s) {\n    %s\n  }\n}", g.ann("ByteBuf"), strings.Join(init, "\n    "))
 		end()
 	}
 	for _, t := range g.visible() {
@@ -313,23 +239,20 @@ func (g *generator) script() {
 	g.managerCode()
 }
 func (g *generator) jsTable(t *table) {
-	bean := g.jsName(t.b.name)
+	record := g.jsName(t.record)
 	g.line("export class %s {", g.declaration(t.name))
 	if g.ts {
-		g.line("  private readonly rows: ReadonlyArray<%s>", bean)
+		g.line("  private readonly rows: ReadonlyArray<%s>", record)
 	}
 	var init, methods []string
-	init = append(init, "this.rows = Object.freeze(Array.from({length: src.readSize()}, () => new "+bean+"(src)))")
+	init = append(init, "this.rows = Object.freeze(Array.from({length: src.readSize()}, () => new "+record+"(src)))")
 	if t.mode == "one" {
 		init = append(init, "if (this.rows.length !== 1) throw new Error('Expected one row')")
 		g.line("  getData() { return this.rows[0] }")
-		for _, f := range t.b.fields {
+		for _, f := range t.fields {
 			if g.active(f.groups) {
 				n := g.fieldName(f.name)
 				g.line("  get %s() { return this.getData().%s }", n, n)
-				if f.typ.target != nil && f.typ.target.mode == "map" {
-					g.line("  get %s_ref() { return this.getData().%s_ref }", n, n)
-				}
 			}
 		}
 	} else {
@@ -342,7 +265,7 @@ func (g *generator) jsTable(t *table) {
 		for j, key := range strings.Split(index, "+") {
 			n := g.fieldName(key)
 			v := fmt.Sprintf("k%d", j)
-			typ = g.jsType(t.b.field(key).typ)
+			typ = g.jsType(t.field(key).typ)
 			params = append(params, v+g.ann(typ))
 			keys = append(keys, v)
 			values = append(values, "row."+n)
@@ -359,7 +282,7 @@ func (g *generator) jsTable(t *table) {
 			fn += "By" + pas(index)
 		}
 		if g.ts {
-			g.line("  private readonly %s = new Map<%s,%s>()", id, typ, bean)
+			g.line("  private readonly %s = new Map<%s,%s>()", id, typ, record)
 		} else {
 			init = append(init, "this."+id+" = new Map()")
 		}
@@ -373,8 +296,7 @@ func (g *generator) jsTable(t *table) {
 			g.line("  getDataMap() { return %s }", expr)
 		}
 	}
-	g.line("  constructor(src%s) {\n    %s\n  }\n%s", g.ann("ByteBuf"), strings.Join(init, "\n    "), strings.Join(methods, "\n"))
-	g.line("  resolve(tables%s) { for (const row of this.rows) row.resolve(tables) }\n}", g.ann(g.manager))
+	g.line("  constructor(src%s) {\n    %s\n  }\n%s\n}", g.ann("ByteBuf"), strings.Join(init, "\n    "), strings.Join(methods, "\n"))
 }
 
 // Match CodeTargetBase.ValidationTypeNames and each target's reserved set.
@@ -387,8 +309,12 @@ var keywords = map[string]string{
 
 func (g *generator) checkNames() {
 	check := func(n, prefix string) {
-		if g.lang == "gd" && (prefix == "" || prefix == "bean_" || prefix == "enum_") && flatName(n) == "ByteBuf" {
-			coded("codegen", "error.codegen."+prefix+"preserved_keyword", n+" conflicts with embedded ByteBuf")
+		if prefix == "" || prefix == "bean_" {
+			if (g.lang == "gd" || g.lang == "js") && flatName(n) == "ByteBuf" ||
+				g.lang == "cs" && ns(n) == "" && n == "ByteBuf" ||
+				g.lang == "ts" && ns(n) == "" && (n == "ByteBuf" || n == "Vector2" || n == "Vector3") {
+				coded("codegen", "error.codegen."+prefix+"preserved_keyword", n+" conflicts with built-in type")
+			}
 		}
 		parts := strings.Split(n, ".")
 		for i, part := range parts {
@@ -400,33 +326,26 @@ func (g *generator) checkNames() {
 			}
 		}
 	}
+	check(g.manager, "")
 	for _, t := range g.visible() {
 		check(t.name, "")
-	}
-	for _, b := range g.sortedBeans() {
-		check(b.name, "bean_")
+		check(t.record, "bean_")
 		seen := map[string]string{}
-		for _, f := range b.fields {
+		for _, f := range t.fields {
 			n := g.fieldName(f.name)
 			if !valid(n) {
-				coded("codegen", "error.codegen.invalid_field_name", b.name+"."+f.name+" generates invalid identifier "+n)
+				coded("codegen", "error.codegen.invalid_field_name", t.record+"."+f.name+" generates invalid identifier "+n)
 			}
 			if prev, ok := seen[n]; ok {
-				coded("codegen", "error.codegen.field_name_conflict", b.name+" fields "+prev+" and "+f.name+" both generate "+n)
+				coded("codegen", "error.codegen.field_name_conflict", t.record+" fields "+prev+" and "+f.name+" both generate "+n)
 			}
 			seen[n] = f.name
-			if g.lang == "cs" && n == short(b.name) {
-				coded("schema", "error.def.field.csharp_name_conflict", "C# member conflicts with enclosing type "+b.name)
+			if g.lang == "cs" && n == short(t.record) {
+				coded("schema", "error.def.field.csharp_name_conflict", "C# member conflicts with enclosing type "+t.record)
 			}
 			if g.lang != "ts" || n != "type" {
 				check(n, "field_")
 			}
-		}
-	}
-	for _, e := range g.enumerations() {
-		check(e.name, "enum_")
-		for _, v := range e.items {
-			check(v["name"].(string), "enum_item_")
 		}
 	}
 }
