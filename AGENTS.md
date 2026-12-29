@@ -20,7 +20,7 @@ Luban 的主要使用者是 AI Agent。设计命令、诊断、文档和测试�
 
 1. 先查后改。表名不明时用 `luban list`。用 `luban info Item Shop` 一次核对字段、分组和表依赖。只在需要完整结构时用 `luban schema`。
 2. 查指定记录用 `luban get Item 1001 1002`。浏览大表先用 `luban get Item --where quality=RARE --limit 10`。删除或修改主键前，在全分组下运行 `luban refs Item 1001` 检查直接引用。
-3. 默认新建 UTF-8 无 BOM、逗号分隔的 `Data/#Item.csv`；表头按需使用 `##var`（主键表）、`##list`（列表表）或纵向 `##global`（全局单例表），A1 仅允许 `#group` 与 `#index` 标签；数据行 A 列仅允许留空或 `#` 注释行。仅在已有 XLSX 或用户指定时编辑目标工作表，保留 A1 和无关工作表。禁止创建 `__tables__`、`__beans__`、`__enums__`、旧版配置或 XML 定义。内置向量类型直接使用 `vec2` / `vec3`，容器使用 `list` / `set` / `map`，枚举值约束使用 `string#set=...` / `int#set=...` 或外键关联表。下划线文件不参与自动导入。表头和数据示例见[配表手册](docs/数据表配置说明文档.md)。
+3. 默认新建 UTF-8 无 BOM、逗号分隔的 `Data/Item.csv`（无需 `#` 前缀，也兼容旧 `#Item.csv`）；表头按需使用 `##var`（主键表）、`##list`（列表表）或纵向 `##global`（全局单例表），A1 仅允许 `#group`（仅 `c`/`s`）与 `#index` 标签；数据行 A 列仅允许留空或 `#` 注释行。仅在已有 XLSX 或用户指定时编辑目标工作表，保留 A1 和无关工作表。禁止创建 `__tables__`、`__beans__`、`__enums__`、旧版配置或 XML 定义。内置向量类型直接使用 `vec2` / `vec3`（默认 `:` 分隔），泛型容器使用 `list<T>` / `set<T>` / `map<K:V>`（默认 `|` 分隔，Map 用 `k:v`），区间用 `..`（`#range=[0..99]`），枚举白名单用 `|`（`string#set=A|B` / `int#set=1|2`）或外键关联表。下划线/点/波浪号开头文件不参与自动导入。表头和数据示例见[配表手册](docs/数据表配置说明文档.md)。
 4. 修改后直接执行生成命令，仅导出 Bin，C#、TS、JS、GDScript 分别用 `-c cs`、`-c ts`、`-c js`、`-c gd`（四门语言均输出单文件并内置 `ByteBuf`，直接支持原始字节加载；C# 默认面向 `.NET` 使用 `System.Numerics.Vector2/3`，面向 Unity 时追加 `-x cs.vector=unity`）。需要可读数据时用 `luban get 表名`，查询、诊断和清单仍使用 JSON。只校验时运行 `luban`。命名检查按代码目标执行，交付前用实际目标运行 `--dryRun` 或生成命令。查询只检查相关数据，不能代替全量校验。
 5. 退出码 0 读 stdout，失败读 stderr 中的 JSON。按 `errors` 的文件、行列、字段路径和 `expected` 批量修复，再重试。若 `truncated` 为真，仍有未列出的错误。禁止削弱校验器。
 6. 确认查到的表、键和业务值符合请求。汇报改动、实际检查、产物路径和仍有的错误。查无记录或未扫描到表时先核对范围，不据此推断可删除或可覆盖。
@@ -37,13 +37,13 @@ Luban 的主要使用者是 AI Agent。设计命令、诊断、文档和测试�
 - 修改生成器后运行 `go -C go test ./...` 与 `python -B -X utf8 go/regression.py go/bin/luban.exe`。
 - 本地一次交叉编译 5 平台并同时产出 `go/bin/luban.zip` 与 `go/bin/npm/`（5 个平台 npm 包及随包附带两份中文手册的 `@milesmou/luban` 主包，自动通过 `-ldflags` 注入版本号）：
   ```powershell
-  python -X utf8 scripts/package.py --version 1.0.8
+  python -X utf8 scripts/package.py --version 1.0.9
   ```
 
 ## GitHub Actions 发布规范
 
 - **Release Go**（`.github/workflows/release.yml`）在 Linux 上运行 `go mod verify` / `go vet` / `go test`，通过 `scripts/package.py` 一次交叉编译 5 个平台并产出 `luban.zip`（Windows x64 + macOS arm64 + 两份中文文档）与 5 个平台 npm 包，随后仅在 Windows 上执行 `go/regression.py` 回归测试（macOS 程序不进行测试）。
-- 推送 `v*` 标签（如 `v1.0.8`）并通过回归测试后：
+- 推送 `v*` 标签（如 `v1.0.9`）并通过回归测试后：
   - **GitHub Releases**：创建或更新对应版本 Release 并上传 `luban.zip`；
   - **npm**：通过 GitHub OIDC Trusted Publishing（Node 24 / `id-token: write`，无需 `NPM_TOKEN`）按先平台包、后 `@milesmou/luban` 主包顺序发布（带 `--access public --provenance`）。
 - 手动触发 `workflow_dispatch` 时，留空 `release_tag` 仅执行构建与回归验证；填写已有 `v*` 标签可重跑该标签的发布流程。

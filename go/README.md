@@ -17,14 +17,14 @@ go build -trimpath -ldflags="-s -w" -o bin/luban.exe .
 在 Linux 上交叉编译并注入版本号的命令如下。
 
 ```sh
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=1.0.8" -o bin/luban.exe .
-CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.version=1.0.8" -o bin/luban-darwin-arm64 .
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=1.0.8" -o bin/luban-linux-amd64 .
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=1.0.9" -o bin/luban.exe .
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.version=1.0.9" -o bin/luban-darwin-arm64 .
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=1.0.9" -o bin/luban-linux-amd64 .
 ```
 
 ## 发布打包
 
-从仓库根目录运行 `python -X utf8 scripts/package.py --version 1.0.8` 一次交叉编译 5 个平台并同时生成 `go/bin/luban.zip`（Windows x64 + macOS arm64 + 两份中文文档）与 `go/bin/npm/`（5 个平台 npm 包 + `@milesmou/luban` 主包）。仅打压缩包可追加 `--zip-only`。Linux 下可使用 `python3`。
+从仓库根目录运行 `python -X utf8 scripts/package.py --version 1.0.9` 一次交叉编译 5 个平台并同时生成 `go/bin/luban.zip`（Windows x64 + macOS arm64 + 两份中文文档）与 `go/bin/npm/`（5 个平台 npm 包 + `@milesmou/luban` 主包）。仅打压缩包可追加 `--zip-only`。Linux 下可使用 `python3`。
 
 ## 回归测试
 

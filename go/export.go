@@ -10,7 +10,7 @@ import (
 type buffer struct{ bytes.Buffer }
 
 // The first byte counts additional big-endian bytes in its leading ones.
-// Short uses FF as an escape; int and long use F0 and FF respectively.
+// Int and long use F0 and FF as full-width escapes respectively.
 func (w *buffer) number(v int64, width int) {
 	x := uint64(v)
 	n := 0
@@ -18,11 +18,7 @@ func (w *buffer) number(v int64, width int) {
 		n++
 	}
 	h := byte(0xff << (8 - n))
-	if n == width {
-		if width == 2 {
-			h = 255
-		}
-	} else {
+	if n < width {
 		h |= byte(x >> (8 * n))
 	}
 	w.WriteByte(h)
@@ -66,12 +62,8 @@ func (p *project) binary(w *buffer, d *dtype, v any) {
 		w.WriteString(x)
 	case "bool":
 		w.flag(v.(bool))
-	case "byte":
-		w.WriteByte(byte(v.(int64)))
 	case "float", "double", "vec2", "vec3":
 		check(binary.Write(w, binary.LittleEndian, v))
-	case "short":
-		w.number(v.(int64), 2)
 	case "long", "datetime":
 		w.number(v.(int64), 8)
 	default:

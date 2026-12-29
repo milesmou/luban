@@ -148,13 +148,27 @@ func excelText(serial float64, mac bool, kind excelFormat) string {
 	return day.Add(time.Duration(ms) * time.Millisecond).Format(time.DateTime)
 }
 
-// Excel stores dates as numbers. Only date-formatted cells are timestamps.
+// Excel stores booleans as 0/1 (t="b") and dates as serial numbers when RawCellValue is enabled.
 func normalizeDates(ob *openBook, name string, rows [][]string) {
-	if !ob.hasDates {
-		return
-	}
 	for i, row := range rows {
 		for j, value := range row {
+			if value == "0" || value == "1" {
+				cell, e := excelize.CoordinatesToCellName(j+1, i+1)
+				check(e)
+				typ, e := ob.file.GetCellType(name, cell)
+				check(e)
+				if typ == excelize.CellTypeBool {
+					if value == "1" {
+						rows[i][j] = "true"
+					} else {
+						rows[i][j] = "false"
+					}
+					continue
+				}
+			}
+			if !ob.hasDates {
+				continue
+			}
 			serial, e := strconv.ParseFloat(value, 64)
 			if e != nil {
 				continue

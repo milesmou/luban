@@ -44,15 +44,6 @@ public sealed class ByteBuf
         return System.BitConverter.ToDouble(tmp, 0);
     }
 
-    public short ReadShort()
-    {
-        int h = ReadByte();
-        if (h < 0x80) return (short)h;
-        if (h < 0xc0) return (short)(((h & 0x3f) << 8) | ReadByte());
-        if (h == 0xff) return (short)((ReadByte() << 8) | ReadByte());
-        throw new System.InvalidOperationException("Invalid Luban short");
-    }
-
     private int ReadCompact(int h)
     {
         if (h < 0x80) return h;

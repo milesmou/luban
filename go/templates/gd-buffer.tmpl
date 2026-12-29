@@ -54,7 +54,7 @@ class ByteBuf:
         return Vector3(x, y, z)
 
     # Leading ones count big-endian payload bytes. Full-width escapes
-    # are FF for short, F0 for int and FF for long.
+    # are F0 for int and FF for long.
     func _number(width: int) -> int:
         var head := read_byte()
         if head < 128:
@@ -79,9 +79,6 @@ class ByteBuf:
         if count == width and width < 8 and value >= (1 << (8 * width - 1)):
             value -= 1 << (8 * width)
         return value
-
-    func read_short() -> int:
-        return _number(2)
 
     func read_int() -> int:
         return _number(4)

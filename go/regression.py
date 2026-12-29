@@ -55,19 +55,18 @@ def formula_files(folder):
 
 
 def edge_files(folder):
-    with (folder / "#Edge.csv").open("w", encoding="utf8", newline="") as stream:
+    with (folder / "Edge.csv").open("w", encoding="utf8", newline="") as stream:
         writer = csv.writer(stream)
-        writer.writerow(["##var", "id", "num", "small", "wide", "cost", "flag", "octet", "ratio", "text"])
-        writer.writerow(["##type", "int", "int", "short", "long", "double", "bool", "byte", "float", "string"])
+        writer.writerow(["##var", "id", "num", "wide", "cost", "flag", "ratio", "text"])
+        writer.writerow(["##type", "int", "int", "long", "double", "bool", "float", "string"])
         edges = [-(2**53 - 1), -1, 0, 2**53 - 1, -(2**31), 2**31 - 1]
         for n in range(7, 50, 7):
             edges.extend([2**n - 1, 2**n])
         for i, v in enumerate(edges):
             writer.writerow(["", i + 1, v if -(2**31) <= v < 2**31 else -1,
-                             [0, 127, 128, 16383, 16384, 32767, -32768][i % 7],
-                             v, 3.125, "true", 255, -1.25, "中文🌙" * i])
+                             v, 3.125, "true", -1.25, "中文🌙" * i])
     (folder / "battle").mkdir()
-    (folder / "battle/#Text.csv").write_text("##var,id,title\n##type,int,string\n,1,欢迎\n", encoding="utf8")
+    (folder / "battle/Text.csv").write_text("##var,id,title\n##type,int,string\n,1,欢迎\n", encoding="utf8")
     book = Workbook()
     for title in ["Gold", "Silver", "_Ignored"]:
         sheet = book.create_sheet(title)

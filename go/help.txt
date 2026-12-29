@@ -9,7 +9,7 @@ Quick start:
 
 Input and inspection:
   --dataDir <dir>             input directory (default: ./Data if present, else .)
-  -t, --target <name>         target name: all|client|server|editor|<custom> (default: all)
+  -t, --target <name>         target name: all|client|server|<custom> (default: all)
   list                        list tables, input files and keys
   info <tables...>            fields, constraints and table dependencies
   get <table> [ids...]        query rows in key order; omit keys for table order
@@ -32,15 +32,15 @@ Generation (strict validation and automatic incremental export):
   --version                   print version
 
 Advanced options:
-  Auto-import: #Guide.csv -> TbGuide (table), TGuide (record)
-  Table headers: ##var (map), ##list (list), ##global (vertical singleton); tags: #group, #index
-  Built-in types: bool, byte, short, int, long, float, double, string, datetime, vec2, vec3
-  Containers: list, set, map (data row column A must be empty or '#' comment)
+  Auto-import: Guide.csv (or #Guide.csv) -> TbGuide (table), TGuide (record)
+  Table headers: ##var (map), ##list (list), ##global (vertical singleton); optional ##type, ##group, ##; A1 tags: #group, #index (multi-values use |)
+  Built-in types: bool, int, long (decimal only), float, double, string, datetime, vec2, vec3 (default sep :)
+  Containers: list<T>, set<T>, map<K:V> (default sep |, map k:v; range [a..b], set a|b)
+  Groups: built-in c (client) and s (server); data row column A must be empty or '#' comment
   -x cs.vector=dotnet|unity   C# vec2/vec3 target (default: dotnet -> System.Numerics, unity -> UnityEngine)
   --topModule <ns>            top module / namespace (default: cfg; pass "" for none)
   --fieldNaming <style>       original (default), camelCase, PascalCase, snake_case
                               or language (cs: PascalCase, ts/js: camelCase, gd: original)
   --manager <name>            root tables manager class name (default: Tables)
-  -g, --group <groups>        override exported groups from built-in c, s, e (e.g. -g c,s)
 
 Dates: datetime uses fixed UTC+8 and exports Unix seconds.

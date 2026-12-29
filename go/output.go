@@ -176,7 +176,7 @@ func (p *project) generate(stats M) {
 				coded("cli", "error.cli.invalid_xargs", "Invalid file extension")
 			}
 			validateName(ext)
-			signature := hash(encode([]any{"go4", p.describe(), p.extra, p.groups}))
+			signature := hash(encode([]any{"go7", p.describe(), p.extra, p.groups}))
 			names := map[string]bool{}
 			for _, t := range p.visible() {
 				name := strings.ReplaceAll(t.out, "\\", "/") + "." + ext

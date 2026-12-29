@@ -22,11 +22,11 @@ def write(path, body):
 
 
 def generate():
-    write("Data/#Item.csv", "##var,id,price\n##type,int,int\n,1,21\n")
-    write("Data/#Shop.csv", "##var,id,item\n##type,int,int#ref=TbItem\n,1,1\n")
-    write("Data/#Alpha.csv", "##var,id,beta\n##type,int,int#ref=TbBeta\n,1,1\n")
-    write("Data/#Beta.csv", "##var,id,alpha\n##type,int,int#ref=TbAlpha\n,1,1\n")
-    write("Data/#Order.csv", "##var,id,shop\n##type,int,int#ref=TbShop\n,1,1\n")
+    write("Data/Item.csv", "##var,id,price\n##type,int,int\n,1,21\n")
+    write("Data/Shop.csv", "##var,id,item\n##type,int,int#ref=TbItem\n,1,1\n")
+    write("Data/Alpha.csv", "##var,id,beta\n##type,int,int#ref=TbBeta\n,1,1\n")
+    write("Data/Beta.csv", "##var,id,alpha\n##type,int,int#ref=TbAlpha\n,1,1\n")
+    write("Data/Order.csv", "##var,id,shop\n##type,int,int#ref=TbShop\n,1,1\n")
     base = [exe, "--dataDir", "Data", "-t", "all"]
     schema = json.loads(subprocess.check_output([exe, "schema", "--dataDir", "Data", "-t", "all"], cwd=root))
     assert schema["version"] == 2 and schema["target"] == "all"
@@ -95,14 +95,14 @@ def check_agent():
     for flag in ["--dependencies", "-f", "--forceLoadTableDatas", "--incremental", "--incremental=false", "--strict",
                  "--errorFormat", "--locale", "--help-all", "--tableSchema", "--beanSchema", "--enumSchema",
                  "-v", "--verbose", "-i", "--includeTag", "-e", "--excludeTag",
-                 "-o", "--outputTable", "--defineGroup", "--dataVersion", "--variant"]:
+                 "-g", "--group", "-o", "--outputTable", "--defineGroup", "--dataVersion", "--variant"]:
         assert flag.encode() not in help_text.split()
         error = invoke(flag, status=1)["errors"][0]
         assert error["category"] == "cli" and "Unknown option" in error["message"], error
     invoke()
     tables = json.loads(invoke("list"))
     assert len(tables) == 5
-    assert {"name": "TbItem", "file": "#Item.csv", "key": "id"} in tables
+    assert {"name": "TbItem", "file": "Item.csv", "key": "id"} in tables
     assert json.loads(invoke("info", "Item"))["fields"]["id"] == "int"
     deps = json.loads(invoke("info", "TbShop"))
     assert deps["dependencies"] == ["TbItem"] and deps["dependents"] == ["TbOrder"], deps
@@ -137,7 +137,7 @@ def check_agent():
     assert json.loads(invoke(*args))["reused"] == 5
     assert all(p.stat().st_mtime_ns == m for p, m in before.items())
     # A change to one CSV should not invalidate the other tables.
-    item = root / "Data/#Item.csv"
+    item = root / "Data/Item.csv"
     original = item.read_bytes()
     item.write_bytes(original.replace(b"21", b"22"))
     run(exe, "--dataDir", "Data")
@@ -202,7 +202,7 @@ def check_data_formats():
 
 
 def check_diagnostics():
-    write("Invalid/#Invalid.csv", '##var,id,price\n##type,int,"int#range=[1,99]"\n,1,100\n')
+    write("Invalid/Invalid.csv", "##var,id,price\n##type,int,int#range=[1..99]\n,1,100\n")
     result = subprocess.run([exe, "--dataDir", "Invalid"], cwd=root, capture_output=True)
     assert result.returncode == 1, result
     report = json.loads(result.stderr)
@@ -242,11 +242,11 @@ def check_positions():
     write("Parse/#Item.csv", "##var,id\n##type,int\n,abc\n")
     err = error("Parse")
     assert (err["row"], err["column"], err["field"], err["value"]) == (3, 2, "id", "abc"), err
-    write("Vertical/#Global.csv", '##global,##type,##,\nsize,"int#range=[1,5]",value,9\n')
+    write("Vertical/Global.csv", "##global,##type,##,\nsize,int#range=[1..5],value,9\n")
     err = error("Vertical")
     assert (err["row"], err["column"]) == (2, 4), err
-    write("Refs/#Item.csv", "##var,id\n##type,int\n,1\n")
-    write("Refs/#Shop.csv", '##var,id,refs\n##type,int,"(list#sep=|),int#ref=TbItem"\n,1,1|3\n')
+    write("Refs/Item.csv", "##var,id\n##type,int\n,1\n")
+    write("Refs/Shop.csv", "##var,id,refs\n##type,int,list<int#ref=TbItem>\n,1,1|3\n")
     err = error("Refs")
     assert err["fieldPath"].endswith(".refs[1]") and err["column"] == 3, err
     from openpyxl import Workbook
@@ -254,7 +254,7 @@ def check_positions():
     sheet = book.active
     sheet.title = "Level"
     sheet.append(["##var", "id", "exp"])
-    sheet.append(["##type", "int", "int#range=[1,9]"])
+    sheet.append(["##type", "int", "int#range=[1..9]"])
     sheet.append(["##", "编号", "经验"])
     sheet.append([None, 1, 5])
     folder = root / "Sheets"
@@ -325,13 +325,12 @@ def scripts():
     values = [0, 127, 128, 16383, 16384, 2**21-1, 2**21, 2**28-1, 2**28,
               2**31-1, -2**31, 2**35-1, 2**35, 2**42-1, 2**42, 2**49-1,
               2**49, 2**53-1, -(2**53-1), -1]
-    rows = ['##var,id,small,num,wide,flag,octet,ratio,cost,title,items',
-            '##type,int,short,int,long,bool,byte,float,double,string,"(list#sep=|),int"']
+    rows = ["##var,id,num,wide,flag,ratio,cost,title,items",
+            "##type,int,int,long,bool,float,double,string,list<int>"]
     for i, v in enumerate(values):
-        small = [127, 128, 16383, 16384, -32768, 32767][i % 6]
         num = v if -2**31 <= v < 2**31 else -1
         title = "Aé中文🌙" * 20 if i else ""
-        rows.append(f",{i+1},{small},{num},{v},true,255,-1.25,3.125,{title},1|128|-2")
+        rows.append(f",{i+1},{num},{v},true,-1.25,3.125,{title},1|128|-2")
     write("Reader/#Probe.csv", "\n".join(rows) + "\n")
     write("Reader/#Score.csv", "##list#index=uid+stage,uid,stage,points\n"
                                "##type,int,int,int\n,1,2,200\n")
@@ -354,7 +353,6 @@ using System.Linq;
 using cfg;
 
 long[] values = new long[] {{ {vals_cs} }};
-short[] smalls = new short[] {{ 127, 128, 16383, 16384, -32768, 32767 }};
 var tables = new Tables(f => File.ReadAllBytes($"cs/probeData/{{f}}.bin"));
 if (tables.TbScore.Get(1, 2).points != 200) throw new Exception("score mismatch");
 for (int i = 0; i < values.Length; i++) {{
@@ -362,8 +360,8 @@ for (int i = 0; i < values.Length; i++) {{
     long v = values[i];
     int wantNum = (v >= int.MinValue && v <= int.MaxValue) ? (int)v : -1;
     string wantTitle = i == 0 ? "" : string.Concat(Enumerable.Repeat("Aé中文🌙", 20));
-    if (row.small != smalls[i % 6] || row.num != wantNum || row.wide != v || !row.flag ||
-        row.octet != 255 || row.ratio != -1.25f || row.cost != 3.125 || row.title != wantTitle ||
+    if (row.num != wantNum || row.wide != v || !row.flag ||
+        row.ratio != -1.25f || row.cost != 3.125 || row.title != wantTitle ||
         row.items.Count != 3 || row.items[0] != 1 || row.items[1] != 128 || row.items[2] != -2)
         throw new Exception($"C# ByteBuf boundary mismatch at {{i}}: wide={{row.wide}}");
 }}
@@ -412,11 +410,9 @@ for (const lang of ['js', 'ts']) {
     assert.equal(input.size, 0);
     for (const [i, v] of values.entries()) {
         const row = table.get(i + 1);
-        assert.equal(row.small, [127, 128, 16383, 16384, -32768, 32767][i % 6]);
         assert.equal(row.num, v >= -(2**31) && v < 2**31 ? v : -1);
         assert.equal(row.wide, v);
         assert.equal(row.flag, true);
-        assert.equal(row.octet, 255);
         assert.equal(row.ratio, -1.25);
         assert.equal(row.cost, 3.125);
         assert.equal(row.title, i ? 'Aé中文🌙'.repeat(20) : '');
@@ -525,10 +521,9 @@ func _initialize():
     var values = @VALUES@
     for i in values.size():
         var row = probe.tbProbe.get_item(i + 1)
-        assert(row.small == [127, 128, 16383, 16384, -32768, 32767][i % 6])
         assert(row.wide == values[i])
         assert(row.num == (values[i] if values[i] >= -2147483648 and values[i] <= 2147483647 else -1))
-        assert(row.flag and row.octet == 255 and row.ratio == -1.25 and row.cost == 3.125)
+        assert(row.flag and row.ratio == -1.25 and row.cost == 3.125)
         assert(row.title == ("Aé中文🌙".repeat(20) if i else "") and row.items == [1,128,-2])
     var bytes = read("tbitem")
     var attempts = [bytes.slice(0, bytes.size()-1), bytes + PackedByteArray([0]), bytes]

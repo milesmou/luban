@@ -33,78 +33,152 @@ type dtype struct {
 	target   *table
 }
 
+func (d *dtype) sep() string {
+	if s := d.attrs["sep"]; s != "" {
+		return s
+	}
+	if d.kind == "vec2" || d.kind == "vec3" {
+		return ":"
+	}
+	return "|"
+}
+
 func (p *project) parseType(raw, space string) *dtype {
-	var next func() *dtype
-	next = func() *dtype {
-		var token string
-		if strings.HasPrefix(raw, "(") {
-			end := strings.Index(raw, ")")
-			if end < 0 {
-				schemaErr("Unclosed type %s", raw)
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		coded("schema", "error.def.field.invalid_type", "Empty type")
+	}
+	lt := strings.IndexByte(raw, '<')
+	hash := strings.IndexByte(raw, '#')
+	var d *dtype
+	if lt >= 0 && (hash < 0 || lt < hash) {
+		base := strings.TrimSpace(raw[:lt])
+		if base != "list" && base != "set" && base != "map" {
+			coded("schema", "error.def.field.invalid_type", "Unknown container type "+base)
+		}
+		depth, gt := 0, -1
+		escaped := false
+		for i := lt; i < len(raw); i++ {
+			if escaped {
+				escaped = false
+				continue
 			}
-			token = raw[1:end]
-			raw = strings.TrimPrefix(raw[end+1:], ",")
-		} else {
-			token = raw
-			first, rest, ok := strings.Cut(raw, ",")
-			raw = ""
-			switch strings.Split(first, "#")[0] {
-			case "list", "map", "set":
-				if ok {
-					token = first
-					raw = rest
+			switch raw[i] {
+			case '\\':
+				escaped = true
+			case '<':
+				depth++
+			case '>':
+				depth--
+				if depth == 0 {
+					gt = i
 				}
 			}
+			if gt >= 0 {
+				break
+			}
 		}
-		name, _, _ := strings.Cut(strings.TrimSpace(token), "#")
-		d := &dtype{attrs: tags(token), nullable: strings.HasSuffix(name, "?")}
+		if gt < 0 {
+			coded("schema", "error.def.field.invalid_type", "Unclosed type "+raw)
+		}
+		inner := strings.TrimSpace(raw[lt+1 : gt])
+		if inner == "" {
+			coded("schema", "error.def.field.invalid_type", "Empty container element type in "+raw)
+		}
+		rest := strings.TrimSpace(raw[gt+1:])
+		suffix, _, _ := strings.Cut(rest, "#")
+		suffix = strings.TrimSpace(suffix)
+		if suffix == "?" {
+			schemaErr("Nullable container is not supported: %s", raw)
+		}
+		if suffix != "" && suffix != "!" {
+			coded("schema", "error.def.field.invalid_type", "Invalid type suffix "+raw)
+		}
+		d = &dtype{kind: base, attrs: tags("x" + rest)}
+		if suffix == "!" {
+			d.attrs["not-default"] = "1"
+		}
+		if base == "map" {
+			colon := -1
+			aDepth, bDepth := 0, 0
+			esc := false
+			for i := 0; i < len(inner); i++ {
+				if esc {
+					esc = false
+					continue
+				}
+				switch inner[i] {
+				case '\\':
+					esc = true
+				case '<':
+					aDepth++
+				case '>':
+					aDepth--
+				case '(', '[', '{':
+					bDepth++
+				case ')', ']', '}':
+					bDepth--
+				case ':':
+					if aDepth == 0 && bDepth == 0 {
+						colon = i
+					}
+				}
+				if colon >= 0 {
+					break
+				}
+			}
+			if colon <= 0 || colon == len(inner)-1 {
+				coded("schema", "error.def.field.invalid_type", "Expected map<K:V> in "+raw)
+			}
+			kType := p.parseType(inner[:colon], space)
+			vType := p.parseType(inner[colon+1:], space)
+			if len(kType.args) > 0 || kType.kind == "vec2" || kType.kind == "vec3" {
+				coded("schema", "error.def.field.invalid_type", "Map key must be a scalar type in "+raw)
+			}
+			d.args = []*dtype{kType, vType}
+		} else {
+			d.args = []*dtype{p.parseType(inner, space)}
+		}
+		for _, a := range d.args {
+			if a.nullable {
+				schemaErr("Nullable container element")
+			}
+		}
+	} else {
+		name, _, _ := strings.Cut(raw, "#")
+		name = strings.TrimSpace(name)
+		d = &dtype{attrs: tags(raw), nullable: strings.HasSuffix(name, "?")}
 		if strings.HasSuffix(name, "!") {
 			d.attrs["not-default"] = "1"
 		}
 		d.kind = strings.TrimRight(name, "?!")
 		switch d.kind {
-		case "bool", "byte", "short", "int", "long", "float", "double", "string", "datetime", "vec2", "vec3":
-		case "map", "list", "set":
-			if d.kind == "map" {
-				key, rest, ok := strings.Cut(raw, ",")
-				if !ok {
-					schemaErr("Invalid map %s", token)
-				}
-				d.args = append(d.args, p.parseType(key, space))
-				raw = rest
-			}
-			d.args = append(d.args, next())
-			for _, a := range d.args {
-				if a.nullable {
-					schemaErr("Nullable container element")
-				}
-			}
+		case "bool", "int", "long", "float", "double", "string", "datetime", "vec2", "vec3":
 		default:
 			coded("schema", "error.def.field.invalid_type", "Unknown type "+name)
 		}
-		if target, ok := d.attrs["ref"]; ok {
-			spec := strings.TrimSpace(strings.Trim(target, "{}()"))
-			if strings.Contains(spec, ",") {
-				coded("validation", "error.validator.ref.invalid", "Multiple ref targets are not supported: "+target)
-			}
-			name := strings.TrimSuffix(spec, "?")
-			if index, n, hasIdx := strings.Cut(name, "@"); hasIdx {
-				d.refIndex = index
-				name = n
-			}
-			for _, t := range p.tables {
-				if t.name == name || t.name == join(space, name) {
-					d.target = t
-					break
-				}
-			}
-			if d.target == nil {
-				coded("validation", "error.validator.ref.missing", "Reference table not found: "+name)
+	}
+	if target, ok := d.attrs["ref"]; ok {
+		spec := strings.TrimSpace(strings.Trim(target, "{}()"))
+		if strings.Contains(spec, ",") {
+			coded("validation", "error.validator.ref.invalid", "Multiple ref targets are not supported: "+target)
+		}
+		name := strings.TrimSuffix(spec, "?")
+		if index, n, hasIdx := strings.Cut(name, "@"); hasIdx {
+			d.refIndex = index
+			name = n
+		}
+		for _, t := range p.tables {
+			if t.name == name || t.name == join(space, name) {
+				d.target = t
+				break
 			}
 		}
-		return d
+		if d.target == nil {
+			coded("validation", "error.validator.ref.missing", "Reference table not found: "+name)
+		}
 	}
-	return next()
+	return d
 }
 func (p *project) dependencies(t *table) {
 	var visit func(*dtype)
@@ -249,50 +323,56 @@ func (p *project) read(d *dtype, l location) any {
 	if d.kind != "string" {
 		s = strings.TrimSpace(s)
 	}
-	if d.nullable && ((s == "" && (d.kind == "string" || d.kind == "vec2" || d.kind == "vec3")) || s == "null") {
+	if d.nullable && (s == "" || s == "null") {
 		return nil
 	}
 	var v any
 	var err error
 	if len(d.args) > 0 {
-		sep := d.attrs["sep"]
+		sep := d.sep()
 		a := []any{}
 		var parts []string
 		if s != "" {
-			if sep == "" {
-				parts = []string{s}
-			} else {
-				parts = strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune(sep, r) })
-			}
-		}
-		if len(parts)%len(d.args) != 0 {
-			l.err("data", "map", "Missing map value")
+			parts = strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune(sep, r) })
 		}
 		seen := map[string]bool{}
-		for i := 0; i < len(parts); i += len(d.args) {
-			var pair []any
-			for j, child := range d.args {
-				sub := l
-				sub.raw = strings.TrimSpace(parts[i+j])
-				sub.path += fmt.Sprintf("[%d]", len(a))
-				pair = append(pair, p.read(child, sub))
-			}
-			if d.kind == "map" || d.kind == "set" {
-				key := fmt.Sprint(pair[0])
+		for _, part := range parts {
+			if d.kind == "map" {
+				kRaw, vRaw, ok := strings.Cut(part, ":")
+				if !ok {
+					l.err("data", "map", "Expected key:value entry in map")
+				}
+				subK := l
+				subK.raw = strings.TrimSpace(kRaw)
+				subK.path += fmt.Sprintf("[%d].key", len(a))
+				subV := l
+				subV.raw = strings.TrimSpace(vRaw)
+				subV.path += fmt.Sprintf("[%d].value", len(a))
+				kv := []any{p.read(d.args[0], subK), p.read(d.args[1], subV)}
+				key := fmt.Sprint(kv[0])
 				if seen[key] {
 					l.err("data", "parse_failed", "Duplicate key "+key)
 				}
 				seen[key] = true
-			}
-			if len(pair) == 1 {
-				a = append(a, pair[0])
+				a = append(a, kv)
 			} else {
-				a = append(a, pair)
+				sub := l
+				sub.raw = strings.TrimSpace(part)
+				sub.path += fmt.Sprintf("[%d]", len(a))
+				item := p.read(d.args[0], sub)
+				if d.kind == "set" {
+					key := fmt.Sprint(item)
+					if seen[key] {
+						l.err("data", "parse_failed", "Duplicate key "+key)
+					}
+					seen[key] = true
+				}
+				a = append(a, item)
 			}
 		}
 		v = a
 	} else {
-		if s == "" && d.kind != "string" && d.kind != "vec2" && d.kind != "vec3" {
+		if s == "" && d.kind != "string" && d.kind != "bool" && d.kind != "vec2" && d.kind != "vec3" {
 			s = "0"
 		}
 		switch d.kind {
@@ -300,37 +380,23 @@ func (p *project) read(d *dtype, l location) any {
 			if s == "null" {
 				l.err("data", "parse_failed", "Non-nullable string")
 			}
-			if s == "\"\"" {
-				s = ""
-			}
 			v = s
 		case "bool":
 			switch strings.ToLower(s) {
-			case "true", "1", "y", "yes":
+			case "true":
 				v = true
-			case "false", "0", "n", "no":
+			case "", "false":
 				v = false
 			default:
 				err = fmt.Errorf("invalid bool %q", s)
 			}
-		case "byte", "short", "int", "long":
-			bits := map[string]int{"byte": 8, "short": 16, "int": 32, "long": 64}[d.kind]
-			var n int64
-			if bits == 32 && strings.HasPrefix(strings.ToLower(s), "0x") || bits == 8 {
-				base := 10
-				if bits == 32 && strings.HasPrefix(strings.ToLower(s), "0x") {
-					base = 16
-					s = s[2:]
-				}
-				var x uint64
-				x, err = strconv.ParseUint(s, base, bits)
-				n = int64(x)
-				if bits > 8 {
-					n = n << (64 - bits) >> (64 - bits)
-				}
-			} else {
-				n, err = strconv.ParseInt(s, 10, bits)
+		case "int", "long":
+			bits := 32
+			if d.kind == "long" {
+				bits = 64
 			}
+			var n int64
+			n, err = strconv.ParseInt(s, 10, bits)
 			if n > 1<<53-1 || n < -(1<<53-1) {
 				l.err("data", "parse_failed", "long outside safe integer range")
 			}
@@ -355,10 +421,7 @@ func (p *project) read(d *dtype, l location) any {
 			}
 			var vals [3]float32
 			if s != "" {
-				sep := d.attrs["sep"]
-				if sep == "" {
-					sep = ","
-				}
+				sep := d.sep()
 				parts := strings.Split(s, sep)
 				if len(parts) != dim {
 					l.err("data", "parse_failed", fmt.Sprintf("Expected %d components for %s", dim, d.kind))
@@ -491,8 +554,22 @@ func compilePattern(s string) *regexp.Regexp {
 	return re
 }
 
-func (d *dtype) checkDefinition() {
+func (d *dtype) checkDefinition(parentSeps []string) {
 	d.compileValidators()
+	if len(d.args) > 0 || d.kind == "vec2" || d.kind == "vec3" {
+		sep := d.sep()
+		if d.kind == "map" && strings.ContainsRune(sep, ':') {
+			coded("schema", "error.schema.separator_conflict", "Map entry separator cannot contain ':'")
+		}
+		for _, psep := range parentSeps {
+			if strings.ContainsAny(sep, psep) {
+				coded("schema", "error.schema.separator_conflict", fmt.Sprintf("Nested %s separator %q conflicts with outer separator %q", d.kind, sep, psep))
+			}
+		}
+		if len(d.args) > 0 {
+			parentSeps = append(slices.Clone(parentSeps), sep)
+		}
+	}
 	invalid := func(code, detail string) { coded("validation", "error.validator."+code, detail) }
 	if t := d.target; t != nil {
 		key := d.refIndex
@@ -521,6 +598,6 @@ func (d *dtype) checkDefinition() {
 		}
 	}
 	for _, child := range d.args {
-		child.checkDefinition()
+		child.checkDefinition(parentSeps)
 	}
 }

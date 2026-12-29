@@ -28,7 +28,7 @@ func (d *dtype) explain(e M, code string) {
 	case "duplicate_key":
 		hint = "Use a unique key"
 	case "map":
-		hint = "Provide alternating key and value entries for map fields"
+		hint = "Provide key:value entries separated by the map separator"
 	case "number":
 		hint = "Use a finite numeric value"
 	case "ref":
@@ -38,20 +38,20 @@ func (d *dtype) explain(e M, code string) {
 		e["expected"] = d.attrs[code]
 		hint = "Check the " + code + " constraint"
 	case "set":
-		e["expected"] = strings.Split(d.attrs[code], ",")
+		e["expected"] = strings.Split(d.attrs[code], "|")
 		hint = "Use one of the allowed values"
 	case "parse_failed":
 		switch d.kind {
-		case "byte", "short", "int", "long":
+		case "int", "long":
 			hint = "Enter an integer within the supported range"
 		case "datetime":
 			hint = "Use yyyy-M-d or yyyy-M-d HH:mm:ss (UTC+8)"
 		case "bool":
 			hint = "Use true or false"
 		case "vec2":
-			hint = "Use x,y (two numbers)"
+			hint = "Use x:y (two numbers)"
 		case "vec3":
-			hint = "Use x,y,z (three numbers)"
+			hint = "Use x:y:z (three numbers)"
 		}
 	}
 	e["hint"] = hint

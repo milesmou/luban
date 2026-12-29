@@ -10,7 +10,7 @@ import (
 )
 
 var (
-	csvFilePattern    = regexp.MustCompile("#([a-zA-Z0-9._]+)(-.*)?$")
+	csvFilePattern    = regexp.MustCompile("^#?([a-zA-Z0-9._]+)(-.*)?$")
 	excelSheetPattern = regexp.MustCompile("^([a-zA-Z0-9._]+)(-.*)?$")
 )
 
@@ -170,10 +170,7 @@ func tags(v string) map[string]string {
 	started := false
 	flush := func() {
 		if started {
-			k, v, found := strings.Cut(buf.String(), "=")
-			if !found {
-				k, v, _ = strings.Cut(buf.String(), ":")
-			}
+			k, v, _ := strings.Cut(buf.String(), "=")
 			if k != "" {
 				attrs[strings.TrimSpace(k)] = strings.TrimSpace(v)
 			}
@@ -256,9 +253,23 @@ func (s *sheet) fields() []*field {
 	var fields []*field
 	header := map[string]int{}
 	for i := 0; i < s.start; i++ {
-		k, _, _ := strings.Cut(strings.TrimPrefix(s.cell(i, 0), "##"), "#")
-		if _, ok := header[k]; !ok {
+		if i == s.varRow {
+			continue
+		}
+		cell := s.cell(i, 0)
+		switch cell {
+		case "##type", "##group":
+			k := strings.TrimPrefix(cell, "##")
+			if _, dup := header[k]; dup {
+				coded("schema", "error.schema.invalid_header_row", "Duplicate header row "+cell+" in "+s.file)
+			}
 			header[k] = i
+		case "##":
+			if _, ok := header[""]; !ok {
+				header[""] = i
+			}
+		default:
+			coded("schema", "error.schema.invalid_header_row", "Invalid header row "+cell+" in "+s.file)
 		}
 	}
 	get := func(k string, j int) string {
@@ -396,11 +407,11 @@ func (p *project) schema() {
 	}
 	for _, t := range p.tables {
 		for _, f := range t.fields {
-			f.typ.checkDefinition()
+			f.typ.checkDefinition(nil)
 		}
 	}
 	for _, t := range p.tables {
-		for _, key := range strings.FieldsFunc(t.key, func(r rune) bool { return r == '+' || r == ',' || r == '|' }) {
+		for _, key := range strings.FieldsFunc(t.key, func(r rune) bool { return r == '+' || r == '|' }) {
 			f := t.field(key)
 			code := ""
 			switch {

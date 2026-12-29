@@ -15,7 +15,7 @@ import (
 //go:embed help.txt
 var help string
 
-var version = "1.0.8"
+var version = "1.0.9"
 
 var (
 	identifier = regexp.MustCompile("^[a-zA-Z_][a-zA-Z_0-9]*$")
@@ -23,7 +23,7 @@ var (
 	targetRe   = regexp.MustCompile("^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$")
 
 	defaultGroups = []string{"c", "s"}
-	allGroups     = []string{"c", "s", "e"}
+	allGroups     = []string{"c", "s"}
 )
 
 type M = map[string]any
@@ -72,7 +72,7 @@ func (p *project) boolean(family, key string, def bool) bool {
 	return false
 }
 func split(s string) []string {
-	return strings.FieldsFunc(s, func(c rune) bool { return c == ',' || c == '|' })
+	return strings.FieldsFunc(s, func(c rune) bool { return c == '|' })
 }
 func check(e error) {
 	if e != nil {
@@ -113,7 +113,7 @@ func unique(a []string, s string) []string {
 func parse(args []string) *project {
 	o := options{}
 	p := &project{limit: -1, opt: o, extra: map[string]string{}, sheets: map[string]*sheet{}}
-	alias := map[string]string{"-c": "codeTarget", "-d": "dataTarget", "-x": "xargs", "-t": "target", "-g": "group", "-h": "help"}
+	alias := map[string]string{"-c": "codeTarget", "-d": "dataTarget", "-x": "xargs", "-t": "target", "-h": "help"}
 	var pos []string
 	for i := 0; i < len(args); i++ {
 		k, v, eq := strings.Cut(args[i], "=")
@@ -137,7 +137,7 @@ func parse(args []string) *project {
 			}
 			o[k] = []string{"true"}
 			continue
-		case "codeTarget", "dataTarget", "xargs", "group":
+		case "codeTarget", "dataTarget", "xargs":
 			multi = true
 		case "dataDir", "target", "manager", "fieldNaming", "topModule", "limit", "offset", "where":
 		default:
@@ -204,9 +204,7 @@ func parse(args []string) *project {
 		cli("Invalid manager, module or target")
 	}
 	p.groups = slices.Clone(allGroups)
-	if g := o["group"]; g != nil {
-		p.groups = split(strings.Join(g, ","))
-	} else if g := map[string]string{"client": "c", "server": "s", "editor": "e"}[p.target]; g != "" {
+	if g := map[string]string{"client": "c", "server": "s"}[p.target]; g != "" {
 		p.groups = []string{g}
 	}
 	p.checkGroups(p.groups)
@@ -262,7 +260,7 @@ func (p *project) run() any {
 	if generating && len(p.visible()) == 0 {
 		dir, err := filepath.Abs(p.dir)
 		check(err)
-		panic(M{"category": "schema", "code": "error.schema.no_tables", "dataDir": dir, "target": p.target, "groups": p.groups, "message": "No visible tables in " + dir, "hint": "Check --dataDir, # filenames, sheet headers and target groups."})
+		panic(M{"category": "schema", "code": "error.schema.no_tables", "dataDir": dir, "target": p.target, "groups": p.groups, "message": "No visible tables in " + dir, "hint": "Check --dataDir, CSV/XLSX files, sheet headers and target groups."})
 	}
 	records := p.validate(nil)
 	stats := M{"version": 1, "ok": true, "exitCode": 0, "errors": []any{}, "tables": len(p.tables), "records": records}

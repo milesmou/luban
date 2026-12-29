@@ -17,8 +17,8 @@ func TestCompactNumbers(t *testing.T) {
 		width int
 		wire  string
 	}{
-		{0, 4, "00"}, {127, 4, "7f"}, {128, 4, "8080"}, {16383, 2, "bfff"}, {16384, 2, "ff4000"},
-		{-32768, 2, "ff8000"}, {16384, 4, "c04000"}, {1 << 21, 4, "e0200000"}, {1 << 28, 4, "f010000000"},
+		{0, 4, "00"}, {127, 4, "7f"}, {128, 4, "8080"},
+		{16384, 4, "c04000"}, {1 << 21, 4, "e0200000"}, {1 << 28, 4, "f010000000"},
 		{-1, 4, "f0ffffffff"}, {-1, 8, "ffffffffffffffffff"},
 		{1 << 35, 8, "f80800000000"}, {1 << 42, 8, "fc040000000000"}, {1 << 49, 8, "fe02000000000000"},
 	} {
@@ -38,7 +38,7 @@ func fixture(t *testing.T, body string) {
 	t.Setenv("HOME", cache)
 	t.Chdir(t.TempDir())
 	check(os.Mkdir("Data", 0755))
-	check(os.WriteFile("Data/#Item.csv", []byte(body), 0644))
+	check(os.WriteFile("Data/Item.csv", []byte(body), 0644))
 }
 func reject(t *testing.T, category string, args ...string) {
 	t.Helper()
@@ -78,7 +78,7 @@ func TestPreflight(t *testing.T) {
 func TestNestedNamespace(t *testing.T) {
 	fixture(t, "##var,id\n##type,int\n,1")
 	check(os.Mkdir("Data/battle", 0755))
-	check(os.Rename("Data/#Item.csv", "Data/battle/#Item.csv"))
+	check(os.Rename("Data/Item.csv", "Data/battle/Item.csv"))
 	parse([]string{"-c", "cs", "ts"}).run()
 	for name, needles := range map[string][]string{
 		"cs/Schema.cs": {"namespace cfg.battle", "new battle.TbItem", "public sealed class ByteBuf"},
@@ -103,7 +103,10 @@ func TestGroups(t *testing.T) {
 			t.Errorf("%s got %x", target, b)
 		}
 	}
-	reject(t, "schema", "-g", "unknown")
+	reject(t, "cli", "-g", "c")
+	reject(t, "cli", "--group", "c,s")
+	fixture(t, "##var#group=e,id\n##type,int\n,1")
+	reject(t, "schema")
 }
 
 func TestFixedOffset(t *testing.T) {
@@ -185,6 +188,7 @@ func TestRemovedOptionsAndTargets(t *testing.T) {
 		{"-v"}, {"--verbose"},
 		{"-i", "dev"}, {"--includeTag", "dev"},
 		{"-e", "live"}, {"--excludeTag", "live"},
+		{"-g", "c"}, {"--group", "c"},
 		{"-o", "TbItem"}, {"--outputTable", "TbItem"},
 		{"--defineGroup", "c,s"},
 		{"--dataVersion", "1.0"},
@@ -233,7 +237,15 @@ func TestRemovedMetaTablesAndNestedSyntax(t *testing.T) {
 		"##global#mode=one,##type,\nid,int,1\n",
 		"##global#index=id,##type,\nid,int,1\n",
 		"##var,id,arr\n##type,int,\"array,int\"\n,1,\"1,2\"\n",
+		"##var,id,arr\n##type,int,\"(list#sep=|),int\"\n,1,1|2\n",
+		"##var,id,arr\n##type,int,list<list<int>>\n,1,1|2\n",
+		"##var,id,arr\n##type,int,list<int>?\n,1,1|2\n",
 		"##var,id,val\n##type,int,int&comment=Amount\n,1,2\n",
+		"##var,id\n##type,int\n##comment,说明\n,1\n",
+		"\"##list#index=a,b\",a,b\n##type,int,int\n,1,2\n",
+		"\"##var#group=c,s\",id\n##type,int\n,1\n",
+		"##var,id,x\n##type,int,byte\n,1,1\n",
+		"##var,id,x\n##type,int,short\n,1,1\n",
 	} {
 		fixture(t, bad)
 		reject(t, "schema")
@@ -244,7 +256,7 @@ func TestRemovedMetaTablesAndNestedSyntax(t *testing.T) {
 }
 
 func TestGlobalVerticalTable(t *testing.T) {
-	fixture(t, "##global,##type,##group,##,\nmax_level,\"int#range=[1,99]\",,等级上限,80\nsecret,string,s,密钥,abc\n")
+	fixture(t, "##global,##type,##group,##,\nmax_level,int#range=[1..99],,等级上限,80\nsecret,string,s,密钥,abc\n")
 	parse([]string{"-t", "client", "-d", "bin"}).run()
 	b, err := os.ReadFile("Gen/client/bin/tbitem.bin")
 	check(err)
@@ -254,7 +266,7 @@ func TestGlobalVerticalTable(t *testing.T) {
 }
 
 func TestVec2AndVec3(t *testing.T) {
-	fixture(t, "##var,id,pos,offset,opt,path,tag\n##type,int,vec2,vec3#sep=:,vec2?,\"(list#sep=|),vec2\",\"string#set=A,B\"\n,1,\"1.5,2.5\",1:-2.5:3,,\"0,0|3,4\",A\n,2,,0:0:0,\"5,6\",,B\n")
+	fixture(t, "##var,id,pos,offset,opt,path,tag\n##type,int,vec2,vec3,vec2?,list<vec2>,string#set=A|B\n,1,1.5:2.5,1:-2.5:3,,0:0|3:4,A\n,2,,0:0:0,5:6,,B\n")
 	got := string(encode(parse([]string{"get", "Item", "1"}).run()))
 	wantJSON := `[{"id":1,"pos":{"x":1.5,"y":2.5},"offset":{"x":1,"y":-2.5,"z":3},"path":[{"x":0,"y":0},{"x":3,"y":4}],"tag":"A"}]`
 	if got != wantJSON {
@@ -323,13 +335,13 @@ func TestVec2AndVec3(t *testing.T) {
 	}
 
 	// Validation rejections on vec2/vec3.
-	reject(t, "cli", "get", "Item", "--where", "pos=1,2")
+	reject(t, "cli", "get", "Item", "--where", "pos=1:2")
 	for _, bad := range []string{
 		"##var,id,pos\n##type,int,vec2\n,1,1\n",
-		"##var,id,pos\n##type,int,vec2\n,1,\"1,2,3\"\n",
-		"##var,id,pos\n##type,int,vec2\n,1,\"NaN,0\"\n",
-		"##var,id,pos\n##type,int,vec2!\n,1,\"0,0\"\n",
-		"##var,pos,id\n##type,vec2,int\n,\"1,2\",1\n",
+		"##var,id,pos\n##type,int,vec2\n,1,1:2:3\n",
+		"##var,id,pos\n##type,int,vec2\n,1,NaN:0\n",
+		"##var,id,pos\n##type,int,vec2!\n,1,0:0\n",
+		"##var,pos,id\n##type,vec2,int\n,1:2,1\n",
 	} {
 		fixture(t, bad)
 		category := "data"
@@ -353,10 +365,10 @@ func TestBuiltinTypeCollisions(t *testing.T) {
 
 func TestRefsValidationAndNoCodeRefGeneration(t *testing.T) {
 	fixture(t, "##var,id\n##type,int\n,1\n")
-	check(os.WriteFile("Data/#Word-v2.csv", []byte("##var,key,val\n##type,string,string\n,hi,hello\n"), 0644))
+	check(os.WriteFile("Data/Word-v2.csv", []byte("##var,key,val\n##type,string,string\n,hi,hello\n"), 0644))
 	check(os.WriteFile("Data/#User.csv", []byte("##var,id,item,word\n##type,int,int?#ref=TbItem,string?#ref=TbWord\n,1,null,null\n,2,1,hi\n"), 0644))
-	check(os.WriteFile("Data/#Score.csv", []byte("##list#index=uid+stage,uid,stage,pts\n##type,int,int,int\n,1,2,100\n"), 0644))
-	check(os.WriteFile("Data/#Global.csv", []byte("##global,##type,\nlimit,int,5\nitem,int#ref=TbItem,1\n"), 0644))
+	check(os.WriteFile("Data/Score.csv", []byte("##list#index=uid+stage,uid,stage,pts\n##type,int,int,int\n,1,2,100\n"), 0644))
+	check(os.WriteFile("Data/Global.csv", []byte("##global,##type,\nlimit,int,5\nitem,int#ref=TbItem,1\n"), 0644))
 	parse([]string{"-c", "cs", "ts", "js", "gd"}).run()
 
 	schemaCS, err := os.ReadFile("Gen/all/cs/Schema.cs")
@@ -396,7 +408,7 @@ func TestRefsValidationAndNoCodeRefGeneration(t *testing.T) {
 
 func TestManifestInUserCacheAndSelfHeal(t *testing.T) {
 	fixture(t, "##var,id\n##type,int\n,1\n")
-	check(os.WriteFile("Data/#Shop.csv", []byte("##var,id\n##type,int\n,10\n"), 0644))
+	check(os.WriteFile("Data/Shop.csv", []byte("##var,id\n##type,int\n,10\n"), 0644))
 	first := parse([]string{"-d", "bin"}).run().(M)
 	if first["created"] != 2 {
 		t.Fatalf("expected 2 created, got %v", first)
@@ -414,7 +426,7 @@ func TestManifestInUserCacheAndSelfHeal(t *testing.T) {
 	if second["reused"] != 2 || second["updated"] != 0 {
 		t.Fatalf("expected full reuse, got %v", second)
 	}
-	check(os.WriteFile("Data/#Item.csv", []byte("##var,id\n##type,int\n,2\n"), 0644))
+	check(os.WriteFile("Data/Item.csv", []byte("##var,id\n##type,int\n,2\n"), 0644))
 	third := parse([]string{"-d", "bin"}).run().(M)
 	if third["reused"] != 1 || third["updated"] != 1 {
 		t.Fatalf("expected 1 reused and 1 updated, got %v", third)
@@ -440,7 +452,7 @@ func TestCrossMachineOverwrite(t *testing.T) {
 	t.Setenv("LOCALAPPDATA", otherCache)
 	t.Setenv("XDG_CACHE_HOME", otherCache)
 	t.Setenv("HOME", otherCache)
-	check(os.WriteFile("Data/#Item.csv", []byte("##var,id,name\n##type,int,string\n,2,hi\n"), 0644))
+	check(os.WriteFile("Data/Item.csv", []byte("##var,id,name\n##type,int,string\n,2,hi\n"), 0644))
 	res := parse([]string{"-c", "cs", "ts", "js", "gd"}).run().(M)
 	if res["updated"].(int) == 0 {
 		t.Fatalf("expected updates across machines, got %v", res)

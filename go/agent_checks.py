@@ -35,13 +35,13 @@ def check_agent(exe):
             return call(*args, error=True)["errors"][0]
 
         def write(name, text):
-            (data / ("#" + name + ".csv")).write_text(text, encoding="utf8")
+            (data / (name + ".csv")).write_text(text, encoding="utf8")
 
         # Follow the standalone first-table walkthrough with the actual CSV
         # from the manual. Commands are fixed here, never executed from Markdown.
         sample = root / "Sample"
         (sample / "Data").mkdir(parents=True)
-        (sample / "Data" / "#Level.csv").write_bytes((data / "#Level.csv").read_bytes())
+        (sample / "Data" / "Level.csv").write_bytes((data / "Level.csv").read_bytes())
         selected = ["--dataDir", "Sample/Data"]
         level = call("info", "Level", *selected)
         assert level["bean"] == "TLevel"
@@ -64,7 +64,7 @@ def check_agent(exe):
         assert item == call("info", "Item")
         assert "beans" not in item and "enums" not in item
         assert shop["dependencies"] == ["TbItem"]
-        assert spawn["fields"]["pos"] == "vec2" and spawn["fields"]["offset"] == "vec3#sep=:"
+        assert spawn["fields"]["pos"] == "vec2" and spawn["fields"]["offset"] == "vec3"
         assert call("get", "Game") == [{"max_level": 80, "debug_mode": False}]
         assert call("get", "Spawn", "1") == [{
             "id": 1, "pos": {"x": 10.5, "y": 20}, "offset": {"x": 1, "y": -2.5, "z": 3},
@@ -78,7 +78,7 @@ def check_agent(exe):
         assert call("get", "Item", "--offset", "200") == []
         assert call("get", "Item", "--where", "note=null")[0]["id"] == 1001
         failure("get", "Item", "--where", "price=20", "-t", "client")
-        failure("get", "Spawn", "--where", "pos=10.5,20")
+        failure("get", "Spawn", "--where", "pos=10.5:20")
         failure("get", "Item", "--where", "x")
         failure("get", "Item", "--limit", "-1")
         failure("get", "Item", "--offset", "x")
@@ -86,7 +86,7 @@ def check_agent(exe):
         failure("refs", "Item")
         failure("info", "Item", "Missing")
         assert failure("info", "Itme")["table"] == "Itme"
-        write("Inventory", '##var,id,items,by_key\n##type,int,"(list#sep=|),int#ref=TbItem","(map#sep=|),string,int#ref=TbItem"\n,9,1001|1002,a|1001\n')
+        write("Inventory", '##var,id,items,by_key\n##type,int,list<int#ref=TbItem>,map<string:int#ref=TbItem>\n,9,1001|1002,a:1001\n')
         refs = call("refs", "Item", "1001")
         hits = {(r["table"], r.get("id"), r["field"]) for r in refs}
         assert {("TbShop", 1, "item_id"), ("TbShop", 2, "bonus_id"),
@@ -95,7 +95,7 @@ def check_agent(exe):
         assert call("refs", "Item", "0") == []
         for option in ["--listTables", "--describe", "--query", "--id",
                        "-v", "--verbose", "-i", "--includeTag", "-e", "--excludeTag",
-                       "-o", "--outputTable", "--defineGroup", "--dataVersion", "--variant"]:
+                       "-g", "--group", "-o", "--outputTable", "--defineGroup", "--dataVersion", "--variant"]:
             assert failure(option, "Item")["category"] == "cli"
         for target in ["cs-bin", "cs-dotnet-json", "typescript-bin", "typescript-json",
                        "javascript-bin", "javascript-json", "gdscript-json"]:
@@ -137,15 +137,15 @@ def check_agent(exe):
         ]:
             bad_a1 = root / "BadA1"
             bad_a1.mkdir(exist_ok=True)
-            (bad_a1 / "#T.csv").write_text(f"{header}\n##type,int,int\n,1,2\n", encoding="utf8")
+            (bad_a1 / "T.csv").write_text(f"{header}\n##type,int,int\n,1,2\n", encoding="utf8")
             assert failure("--dataDir", "BadA1")["code"] == code
-        write("Broken", '##var,id,a,b,c\n##type,int,int,"int#range=[0,3]","string#set=COMMON,RARE"\n,1,x,8,INVALID\n,2,y,2,COMMON\n')
+        write("Broken", '##var,id,a,b,c\n##type,int,int,int#range=[0..3],string#set=COMMON|RARE\n,1,x,8,INVALID\n,2,y,2,COMMON\n')
         assert call("get", "Shop", "1")[0]["item_id"] == 1001
         assert call("refs", "Item", "1001") == refs
         report = call("-d", "bin", error=True)
         errors = {(r["row"], r["field"]): r for r in report["errors"]}
         assert report["errorCount"] == 4 and all(e["hint"] for e in errors.values()), errors
-        assert errors[3, "a"]["expectedType"] == "int" and errors[3, "b"]["expected"] == "[0,3]"
+        assert errors[3, "a"]["expectedType"] == "int" and errors[3, "b"]["expected"] == "[0..3]"
         assert errors[3, "c"]["expected"] == ["COMMON", "RARE"]
         assert {p: p.read_bytes() for p in (root / "Gen").rglob("*") if p.is_file()} == before
         write("Broken", "##var,id\n##type,int\n" + ",bad\n" * 51)
@@ -207,7 +207,7 @@ def check_agent(exe):
 
         records = root / "Records"
         (records / "battle").mkdir(parents=True)
-        (records / "#Guide.csv").write_text("##var,id\n##type,int\n,1\n", encoding="utf8")
+        (records / "Guide.csv").write_text("##var,id\n##type,int\n,1\n", encoding="utf8")
         chapter = records / "battle/#TbChapter.csv"
         chapter.write_text("##var,id,title\n##type,int,string\n,1,序章\n", encoding="utf8")
         scope = ["--dataDir", "Records"]
@@ -219,7 +219,7 @@ def check_agent(exe):
 
         names = root / "Names"
         names.mkdir()
-        source = names / "#Entry.csv"
+        source = names / "Entry.csv"
         source.write_text("##var,item_id,maxHTTPCount\n##type,int,int\n,1,2\n", encoding="utf8")
         targets = ["--dataDir", "Names", "-t", "names", "-c", "cs", "ts", "js", "gd"]
         output = root / "Gen/names"

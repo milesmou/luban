@@ -156,7 +156,7 @@ func (g *generator) jsType(d *dtype) string {
 	case d.kind == "string":
 		if raw := d.attrs["set"]; raw != "" {
 			var parts []string
-			for _, item := range strings.Split(raw, ",") {
+			for _, item := range strings.Split(raw, "|") {
 				parts = append(parts, quote(item))
 			}
 			s = "(" + strings.Join(parts, " | ") + ")"
@@ -210,9 +210,6 @@ func (g *generator) jsRead(d *dtype) string {
 }
 func (g *generator) script() {
 	g.render("script-buffer", M{"TS": g.ts})
-	if g.ts {
-		g.render("ts-map", nil)
-	}
 	for _, t := range g.visible() {
 		end := g.namespace(t.record)
 		g.line("export class %s {", g.declaration(t.record))

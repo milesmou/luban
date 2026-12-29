@@ -34,14 +34,14 @@ func parseInterval(raw string, integer bool) *interval {
 		}
 		return n
 	}
-	if !strings.Contains(raw, ",") {
+	if !strings.Contains(raw, "..") {
 		n := number(raw)
 		return &interval{low: n, high: n}
 	}
-	if len(raw) < 3 || !strings.ContainsAny(raw[:1], "[(") || !strings.ContainsAny(raw[len(raw)-1:], "])") {
+	if len(raw) < 4 || !strings.ContainsAny(raw[:1], "[(") || !strings.ContainsAny(raw[len(raw)-1:], "])") {
 		invalid()
 	}
-	a, b, ok := strings.Cut(raw[1:len(raw)-1], ",")
+	a, b, ok := strings.Cut(raw[1:len(raw)-1], "..")
 	if !ok {
 		invalid()
 	}
@@ -66,7 +66,7 @@ func (d *dtype) compileValidators() {
 	unsupported := func(k string) {
 		coded("validation", "error.validator."+k+".unsupported_type", fmt.Sprintf("%s does not support %s", k, d.kind))
 	}
-	integer := d.kind == "int" || d.kind == "long" || d.kind == "byte" || d.kind == "short"
+	integer := d.kind == "int" || d.kind == "long"
 	if pattern, ok := d.attrs["regex"]; ok {
 		if d.kind != "string" {
 			unsupported("regex")
@@ -87,7 +87,7 @@ func (d *dtype) compileValidators() {
 	}
 	if raw, ok := d.attrs["set"]; ok {
 		d.allowed = map[any]bool{}
-		for _, s := range strings.Split(raw, ",") {
+		for _, s := range strings.Split(raw, "|") {
 			switch {
 			case d.kind == "string":
 				d.allowed[s] = true

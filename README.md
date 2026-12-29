@@ -19,11 +19,11 @@ npm install -D @milesmou/luban
 
 ## 快速上手
 
-在项目根目录创建 `Data/#Item.csv`（UTF-8 无 BOM）：
+在项目根目录创建 `Data/Item.csv`（UTF-8 无 BOM）：
 
 ```csv
 ##var,id,title,price
-##type,int,string,"int#range=[0,9999]"
+##type,int,string,int#range=[0..9999]
 ,1001,木剑,20
 ,1002,药水,50
 ```
@@ -44,8 +44,8 @@ npx luban -t client -c ts
 
 | 项目 | 支持内容 |
 | :--- | :--- |
-| 数据源 | UTF-8 CSV、Excel XLSX，零元定义表，一列一字段；表头用 `##var` / `##list` / `##global` |
-| 内置类型 | 标量（`bool` / 整数 / 浮点 / `string` / `datetime`）、内置 `vec2` / `vec3`、容器（`list` / `set` / `map`） |
+| 数据源 | UTF-8 CSV（无需 `#` 前缀）、Excel XLSX，零元定义表，一列一字段；表头用 `##var` / `##list` / `##global` |
+| 内置类型 | 标量（`bool` / `int` / `long` / `float` / `double` / `string` / `datetime`）、内置 `vec2` / `vec3`（默认 `:`）、泛型容器（`list<T>` / `set<T>` / `map<K:V>`，默认 `\|`、键值 `:`，全表免引号） |
 | 代码目标 | `cs`（单文件 `Schema.cs`，`-x cs.vector=dotnet\|unity`，零 `unsafe`）、`ts`、`js`、`gd`（四门语言均输出单文件并内置 `ByteBuf`，直接支持原始字节加载，统一 UTF-8 + LF） |
 | 数据导出 | 仅 `-d bin`，多语言共用同一份二进制数据 |
 | 运行时能力 | 全量加载、按需懒加载、独立单表卸载，JS/TS 原生支持异步加载（`#ref` 仅用于校验与查询，生成代码保留原始外键值，四门语言完全一致） |
