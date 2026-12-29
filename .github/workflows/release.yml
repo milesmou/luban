@@ -118,9 +118,9 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
       - uses: actions/download-artifact@v7
         with:
           name: luban-npm
@@ -135,26 +135,19 @@ jobs:
             npm-dist/luban-linux-arm64/bin/luban \
             npm-dist/luban/bin/luban.js
           LUBAN_BIN="$(pwd)/npm-dist/luban-linux-x64/bin/luban" node npm-dist/luban/bin/luban.js --version
-      - name: Publish platform and main packages to npm
+      - name: Publish platform and main packages to npm via OIDC Trusted Publishing
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           set -euo pipefail
-          if [[ -z "${NODE_AUTH_TOKEN:-}" ]]; then
-            echo "NPM_TOKEN secret is not configured; skipping npm publish."
-            exit 0
-          fi
+          node -v
+          npm -v
 
           VERSION="${TAG#v}"
           NPM_TAG="latest"
           if [[ "$VERSION" == *-* ]]; then
             NPM_TAG="next"
           fi
-
-          NPMRC_PATH="${RUNNER_TEMP}/publish.npmrc"
-          printf '//registry.npmjs.org/:_authToken=%s\nregistry=https://registry.npmjs.org/\n' "$NODE_AUTH_TOKEN" > "$NPMRC_PATH"
-          trap 'rm -f "$NPMRC_PATH"' EXIT
 
           # Publish platform packages first so optionalDependencies resolve immediately
           for pkg in luban-win32-x64 luban-darwin-arm64 luban-darwin-x64 luban-linux-x64 luban-linux-arm64 luban; do
@@ -165,5 +158,5 @@ jobs:
               continue
             fi
             echo "Publishing ${pkg_name}@${VERSION} (tag: ${NPM_TAG})..."
-            NPM_CONFIG_USERCONFIG="$NPMRC_PATH" npm publish "./${pkg_dir}" --access public --provenance --tag "$NPM_TAG"
+            npm publish "./${pkg_dir}" --access public --provenance --tag "$NPM_TAG"
           done
