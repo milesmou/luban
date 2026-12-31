@@ -13,3 +13,7 @@ indent_size = 4
 
 [*.{yml,json}]
 indent_size = 2
+
+[*.csv]
+charset = utf-8-bom
+end_of_line = crlf

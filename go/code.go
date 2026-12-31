@@ -80,7 +80,7 @@ func quote(s string) string { return string(encode(s)) }
 func (g *generator) managerCode() {
 	var tables []M
 	var files []string
-	for _, t := range g.visible() {
+	for _, t := range g.visibleTables {
 		file := quote(t.out)
 		files = append(files, file)
 		typ := t.name
@@ -102,7 +102,7 @@ func (g *generator) managerCode() {
 func (p *project) code(lang string) map[string][]byte {
 	g := &generator{project: p, lang: lang, ts: lang == "ts"}
 	seen := map[string]bool{}
-	for _, t := range p.visible() {
+	for _, t := range p.visibleTables {
 		name := short(t.name)
 		if seen[name] {
 			panic(M{"code": "error.def.table.duplicate_name", "category": "schema", "message": "Duplicate table " + name})
@@ -213,7 +213,7 @@ func (g *generator) jsRead(d *dtype) string {
 }
 func (g *generator) script() {
 	g.render("script-buffer", M{"TS": g.ts})
-	for _, t := range g.visible() {
+	for _, t := range g.visibleTables {
 		end := g.namespace(t.record)
 		g.line("export class %s {", g.declaration(t.record))
 		var init []string
@@ -231,7 +231,7 @@ func (g *generator) script() {
 		g.line("  constructor(src%s) {\n    %s\n  }\n}", g.ann("ByteBuf"), strings.Join(init, "\n    "))
 		end()
 	}
-	for _, t := range g.visible() {
+	for _, t := range g.visibleTables {
 		end := g.namespace(t.name)
 		g.jsTable(t)
 		end()
@@ -258,14 +258,14 @@ func (g *generator) jsTable(t *table) {
 	} else {
 		g.line("  getDataList() { return this.rows }")
 	}
-	indexes := split(t.key)
+	indexes := t.indexes
 	for i, index := range indexes {
 		var params, keys, values []string
 		typ := "string"
-		for j, key := range strings.Split(index, "+") {
-			n := g.fieldName(key)
+		for j, key := range index.fields {
+			n := g.fieldName(key.name)
 			v := fmt.Sprintf("k%d", j)
-			typ = g.jsType(t.field(key).typ)
+			typ = g.jsType(key.typ)
 			params = append(params, v+g.ann(typ))
 			keys = append(keys, v)
 			values = append(values, "row."+n)
@@ -279,7 +279,7 @@ func (g *generator) jsTable(t *table) {
 		id := fmt.Sprintf("index%d", i)
 		fn := "get"
 		if len(indexes) > 1 {
-			fn += "By" + indexSuffix(index)
+			fn += "By" + indexSuffix(index.name)
 		}
 		if g.ts {
 			g.line("  private readonly %s = new Map<%s,%s>()", id, typ, record)
@@ -327,7 +327,7 @@ func (g *generator) checkNames() {
 		}
 	}
 	check(g.manager, "")
-	for _, t := range g.visible() {
+	for _, t := range g.visibleTables {
 		check(t.name, "")
 		check(t.record, "bean_")
 		if len(t.indexes) > 1 {

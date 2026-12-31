@@ -28,7 +28,7 @@ func (d *dtype) explain(e M, code string) {
 	case "duplicate_key":
 		hint = "Use a unique key"
 	case "map":
-		hint = "Provide key:value entries separated by the map separator"
+		hint = "Provide key=value entries separated by the map separator"
 	case "number":
 		hint = "Use a finite numeric value"
 	case "ref":
@@ -49,9 +49,9 @@ func (d *dtype) explain(e M, code string) {
 		case "bool":
 			hint = "Use true or false"
 		case "vec2":
-			hint = "Use x:y (two numbers)"
+			hint = "Use x;y (two numbers)"
 		case "vec3":
-			hint = "Use x:y:z (three numbers)"
+			hint = "Use x;y;z (three numbers)"
 		}
 	}
 	e["hint"] = hint

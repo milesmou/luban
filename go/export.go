@@ -83,20 +83,11 @@ func (p *project) binData(t *table) []byte {
 	}
 	return w.Bytes()
 }
-func (p *project) visible() []*table {
-	var out []*table
-	for _, t := range p.tables {
-		if p.active(t.groups) {
-			out = append(out, t)
-		}
-	}
-	return out
-}
 func (p *project) inspect() any {
 	switch p.action {
 	case "list":
 		a := []M{}
-		for _, t := range p.visible() {
+		for _, t := range p.visibleTables {
 			a = append(a, t.summary())
 		}
 		slices.SortFunc(a, func(x, y M) int { return strings.Compare(x["name"].(string), y["name"].(string)) })
@@ -124,10 +115,8 @@ func (p *project) inspect() any {
 func (p *project) info(t *table) M {
 	fields, details := M{}, M{}
 	users := []string{}
-	for _, u := range p.visible() {
-		if slices.Contains(u.deps, t.name) {
-			users = append(users, u.name)
-		}
+	for _, u := range t.sources {
+		users = append(users, u.name)
 	}
 	slices.Sort(users)
 	if p.action == "deps" {
@@ -161,7 +150,7 @@ func (p *project) info(t *table) M {
 }
 func (p *project) describe() M {
 	tables := []M{}
-	for _, t := range p.visible() {
+	for _, t := range p.visibleTables {
 		m := M{
 			"name":           short(t.name),
 			"fullName":       t.name,

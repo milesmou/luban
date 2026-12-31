@@ -13,9 +13,10 @@ import (
 )
 
 //go:embed help.txt
-var help string
+var helpTemplate string
+var help, optionByFlag = optionHelp(helpTemplate)
 
-var version = "1.0.10"
+var version = "1.0.11"
 
 var (
 	identifier = regexp.MustCompile("^[a-zA-Z_][a-zA-Z_0-9]*$")
@@ -38,7 +39,8 @@ type project struct {
 	dir, target, module, manager, action, name string
 	groups                                     []string
 	sheets                                     map[string]*sheet
-	tables                                     []*table
+	tables, visibleTables                      []*table
+	csvCount                                   int
 	checks                                     []refCheck
 	keep                                       func(*table, M) bool
 	byName                                     map[string]*table
@@ -115,7 +117,6 @@ func unique(a []string, s string) []string {
 func parse(args []string) *project {
 	o := options{}
 	p := &project{limit: -1, opt: o, extra: map[string]string{}, sheets: map[string]*sheet{}}
-	alias := map[string]string{"-c": "codeTarget", "-d": "dataTarget", "-x": "xargs", "-t": "target", "-h": "help"}
 	var pos []string
 	for i := 0; i < len(args); i++ {
 		k, v, eq := strings.Cut(args[i], "=")
@@ -126,24 +127,17 @@ func parse(args []string) *project {
 			pos = append(pos, args[i])
 			continue
 		}
-		if a, ok := alias[k]; ok {
-			k = a
-		} else {
-			k = strings.TrimPrefix(k, "--")
+		spec, ok := optionByFlag[k]
+		if !ok {
+			cli("Unknown option: %s", args[i])
 		}
-		multi := false
-		switch k {
-		case "help", "version", "dryRun", "count":
+		k = spec.name
+		if spec.value == "" {
 			if eq {
 				cli("Unexpected value for --%s", k)
 			}
 			o[k] = []string{"true"}
 			continue
-		case "codeTarget", "dataTarget", "xargs":
-			multi = true
-		case "dataDir", "target", "manager", "fieldNaming", "topModule", "limit", "offset", "where", "fields":
-		default:
-			cli("Unknown option: %s", args[i])
 		}
 		if !eq {
 			if i+1 == len(args) || strings.HasPrefix(args[i+1], "-") {
@@ -153,7 +147,7 @@ func parse(args []string) *project {
 			v = args[i]
 		}
 		o[k] = append(o[k], v)
-		for multi && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+		for spec.multi && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
 			i++
 			o[k] = append(o[k], args[i])
 		}
@@ -200,6 +194,12 @@ func parse(args []string) *project {
 		}
 	}
 	p.target = o.val("target", "all")
+	switch p.target {
+	case "c":
+		p.target = "client"
+	case "s":
+		p.target = "server"
+	}
 	p.manager = o.val("manager", "Tables")
 	p.module = o.val("topModule", "cfg")
 	if !valid(p.manager) || p.module != "" && !qualified(p.module) || !targetRe.MatchString(p.target) || strings.HasSuffix(p.target, ".") {
@@ -210,27 +210,7 @@ func parse(args []string) *project {
 		p.groups = []string{g}
 	}
 	p.checkGroups(p.groups)
-	var codes []string
-	exportBin := false
-	for _, k := range o["codeTarget"] {
-		if !slices.Contains(codeTargets, k) {
-			unknownTarget(k, true)
-		}
-		codes = unique(codes, k)
-		if p.x(k, "outputCodeDir", "") == "" || p.x("bin", "outputDataDir", "") != "" {
-			exportBin = true
-		}
-	}
-	for _, k := range o["dataTarget"] {
-		if k != "bin" {
-			unknownTarget(k, false)
-		}
-		exportBin = true
-	}
-	o["codeTarget"] = codes
-	if exportBin {
-		o["dataTarget"] = []string{"bin"}
-	}
+	p.configureOutputs()
 	return p
 }
 func (p *project) checkGroups(groups []string) {
@@ -254,12 +234,15 @@ func (p *project) active(groups []string) bool {
 func (p *project) run() any {
 	o := p.opt
 	p.scan()
+	if o["checkExcel"] != nil {
+		return p.excelReport()
+	}
 	p.schema()
 	if p.action != "" {
 		return p.inspect()
 	}
 	generating := len(o["codeTarget"])+len(o["dataTarget"]) > 0
-	if generating && len(p.visible()) == 0 {
+	if generating && len(p.visibleTables) == 0 {
 		dir, err := filepath.Abs(p.dir)
 		check(err)
 		panic(M{"category": "schema", "code": "error.schema.no_tables", "dataDir": dir, "target": p.target, "groups": p.groups, "message": "No visible tables in " + dir, "hint": "Check --dataDir, CSV/XLSX files, sheet headers and target groups."})

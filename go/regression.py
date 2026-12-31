@@ -27,7 +27,7 @@ def example_files(folder):
     blocks = re.findall(r"Data/([^/`]+\.csv)`\*\*\s+```csv\s+([\s\S]*?)```", doc.read_text(encoding="utf8"))
     assert len(blocks) >= 12, len(blocks)
     for name, content in blocks:
-        (folder / name).write_text(content, encoding="utf8")
+        (folder / name).write_text(content, encoding="utf-8-sig", newline="\r\n")
 
 
 def formula_files(folder):

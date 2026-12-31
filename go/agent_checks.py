@@ -37,6 +37,73 @@ def check_agent(exe):
         def write(name, text):
             (data / (name + ".csv")).write_text(text, encoding="utf8")
 
+        usage = subprocess.run([exe, "--help"], cwd=root, capture_output=True, check=True).stderr
+        for flag in (b"--out", b"--codeOnly", b"--codeDir", b"--binDir", b"--checkExcel"):
+            assert flag in usage
+        assert b"{{OPTIONS}}" not in usage and b"{{VERSION}}" not in usage
+        # Validate the CSV examples shipped with the ZIP and npm package.
+        examples = Path(__file__).resolve().parents[1] / "_examples"
+        for name in ("Item.csv", "Shop.csv", "Spawn.csv"):
+            payload = (examples / name).read_bytes()
+            assert payload.startswith(b"\xef\xbb\xbf") and b"\r\n" in payload
+            assert payload == (data / name).read_bytes()
+        assert call("--checkExcel", "--dataDir", str(examples))["csvFiles"] == 3
+        audit_dir = root / "Audit"
+        audit_dir.mkdir()
+        audit_file = audit_dir / "Test.csv"
+        audit = ("--checkExcel", "--dataDir", str(audit_dir))
+        assert call(*audit)["csvFiles"] == 0
+        audit_file.write_text("##var,id,code\n##type,int,string\n,1,0012\n,2,1E10\n,3,1-2\n"
+                              ",4,1234567890123456\n,5,1:2\n,6,=1+2\n,7,123\n,8,TRUE\n#,9,@formula\n", encoding="utf8")
+        snapshot = audit_file.read_bytes()
+        report = call(*audit, error=True)
+        issues = {e["code"]: e for e in report["errors"]}
+        assert set(issues) == {"error.excel." + cat for cat in
+                              ("missing_bom", "leading_zero", "scientific", "date", "precision",
+                               "time", "formula", "numeric_text", "boolean_text")}, report
+        assert issues["error.excel.leading_zero"]["row"] == 3
+        assert issues["error.excel.formula"]["column"] == 3
+        assert audit_file.read_bytes() == snapshot and not (root / "Gen").exists()
+        assert call("get", "Test", "1", "--dataDir", str(audit_dir)) == [{"id": 1, "code": "0012"}]
+        for text, expected in [
+            ("##var;id;name\n##type;int;string\n;1;name", "delimiter"),
+            ("##var\tid\tx\n##type\tint\tstring", "delimiter"),
+            ('##var,id\n##type,int\n,"unfinished', "invalid_csv"),
+            ("##global,##type,\ncode,string,123\n", "numeric_text"),
+        ]:
+            audit_file.write_text(text, encoding="utf-8-sig")
+            assert failure(*audit)["code"] == "error.excel." + expected
+        audit_file.write_bytes(b"\xef\xbb\xbf##var,id\n##type,string\n,\xff\n")
+        assert failure(*audit)["code"] == "error.excel.encoding"
+        audit_file.write_text("##var,id\n##type,string\n" + ",001\n" * 51, encoding="utf-8-sig")
+        report = call(*audit, error=True)
+        assert report["errorCount"] == 50 and report["truncated"]
+        audit_file.write_text("##var,id,pos,items\n##type,int,vec2,map<int:int>\n,-1,-3;2,1=2|3=4\n",
+                              encoding="utf-8-sig", newline="\r\n")
+        assert call(*audit)["csvFiles"] == 1
+        assert call("get", "Test", "--dataDir", str(audit_dir))[0]["items"] == [[1, 2], [3, 4]]
+        assert failure("--dryRun")["code"] == "error.cli.dry_run_without_target"
+        for args in [("--checkExcel", "-c", "ts"), ("list", "--checkExcel"), ("--codeOnly",),
+                     ("-c", "ts", "-d", "bin", "--codeOnly"), ("-c", "cs", "ts", "--codeDir", "out"),
+                     ("-c", "ts", "--codeOnly", "--binDir", "out"), ("--out", "out"),
+                     ("-c", "ts", "--codeDir", "out", "-x", "ts.outputCodeDir=another")]:
+            assert failure(*args)["category"] == "cli"
+        assert not (root / "Gen").exists()
+        for alias, target in [("c", "client"), ("s", "server")]:
+            assert call("get", "Item", "-t", alias) == call("get", "Item", "-t", target)
+            assert call("-c", "ts", "-t", alias, "--dryRun") == call("-c", "ts", "-t", target, "--dryRun")
+        assert "price" not in call("get", "Item", "-t", "c")[0]
+        assert "icon" not in call("get", "Item", "-t", "s")[0]
+        custom = ("--dataDir", str(audit_dir), "-c", "ts")
+        assert call(*custom, "--codeOnly", "--codeDir", "Only")["created"] == 1
+        assert (root / "Only/schema.ts").is_file() and not (root / "Gen").exists()
+        assert call(*custom, "--codeDir", "Code", "--binDir", "Bytes")["created"] == 2
+        assert (root / "Code/schema.ts").is_file() and (root / "Bytes/tbtest.bin").is_file()
+        assert call(*custom, "cs", "--out", "Separate")["created"] == 3
+        assert all((root / "Separate" / path).is_file() for path in ("ts/schema.ts", "cs/Schema.cs", "bin/tbtest.bin"))
+        assert call(*custom, "-x", "outputCodeDir=Only", "--dryRun")["created"] == 1
+        assert not (root / "Gen").exists()
+
         # Follow the standalone first-table walkthrough with the actual CSV
         # from the manual. Commands are fixed here, never executed from Markdown.
         sample = root / "Sample"

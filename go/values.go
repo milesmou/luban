@@ -38,7 +38,7 @@ func (d *dtype) sep() string {
 		return s
 	}
 	if d.kind == "vec2" || d.kind == "vec3" {
-		return ":"
+		return ";"
 	}
 	return "|"
 }
@@ -177,11 +177,17 @@ func (p *project) parseType(raw, space string) *dtype {
 			d.refIndex = index
 			name = n
 		}
+		resolve := func(n string) *table {
+			if t := p.byName[n]; t != nil {
+				return t
+			}
+			return p.byName[join(ns(n), "Tb"+short(n))]
+		}
 		if !strings.Contains(name, ".") {
-			d.target = p.byName[join(space, name)]
+			d.target = resolve(join(space, name))
 		}
 		if d.target == nil {
-			d.target = p.byName[name]
+			d.target = resolve(name)
 		}
 		if d.target == nil {
 			coded("validation", "error.validator.ref.missing", "Reference table not found: "+name)
@@ -376,12 +382,13 @@ func (p *project) read(d *dtype, l location) any {
 		seen := map[string]bool{}
 		for _, part := range parts {
 			if d.kind == "map" {
-				kRaw, vRaw, ok := strings.Cut(part, ":")
-				if !ok {
+				pos := strings.IndexAny(part, "=:")
+				if pos < 0 {
 					l.path += fmt.Sprintf("[%d]", len(a))
 					l.raw = part
-					l.err("data", "map", "Expected key:value entry in map")
+					l.err("data", "map", "Expected key=value entry in map")
 				}
+				kRaw, vRaw := part[:pos], part[pos+1:]
 				subK := l
 				subK.raw = strings.TrimSpace(kRaw)
 				subK.path += fmt.Sprintf("[%d].key", len(a))
@@ -462,6 +469,9 @@ func (p *project) read(d *dtype, l location) any {
 			var vals [3]float32
 			if s != "" {
 				sep := d.sep()
+				if d.attrs["sep"] == "" && !strings.Contains(s, sep) {
+					sep = ":"
+				}
 				parts := strings.Split(s, sep)
 				if len(parts) != dim {
 					l.err("data", "parse_failed", fmt.Sprintf("Expected %d components for %s", dim, d.kind))
@@ -507,6 +517,10 @@ func (s *sheet) emptyRecord(r int) bool {
 	}
 	return true
 }
+func (s *sheet) skipRecord(r int) bool {
+	return strings.HasPrefix(s.cell(r, 0), "#") || s.emptyRecord(r)
+}
+
 func (p *project) validate(needed map[*table]bool) int {
 	books := map[string]*openBook{}
 	defer func() {
@@ -523,13 +537,12 @@ func (p *project) validate(needed map[*table]bool) int {
 		s.loadRows(books)
 		rowCount := 0
 		var m M
-		retain := p.action == "refs" || p.opt["dataTarget"] != nil
+		retain := p.opt["dataTarget"] != nil && p.active(t.groups)
 		for r := s.start; r < len(s.rows); r++ {
-			marker := s.cell(r, 0)
-			if strings.HasPrefix(marker, "#") || s.emptyRecord(r) {
+			if s.skipRecord(r) {
 				continue
 			}
-			if marker != "" {
+			if marker := s.cell(r, 0); marker != "" {
 				p.capture(func() {
 					location{t: t, r: r, c: 0, path: t.name, raw: marker}.err("data", "invalid_row_marker", "Column A of a data row must be empty or start with #")
 				})
@@ -621,8 +634,13 @@ func (d *dtype) checkDefinition(parentSeps []string) {
 	d.compileValidators()
 	if len(d.args) > 0 || d.kind == "vec2" || d.kind == "vec3" {
 		sep := d.sep()
-		if d.kind == "map" && strings.ContainsRune(sep, ':') {
-			coded("schema", "error.schema.separator_conflict", "Map entry separator cannot contain ':'")
+		if d.kind == "map" && strings.ContainsAny(sep, "=:") {
+			coded("schema", "error.schema.separator_conflict", "Map entry separator cannot contain '=' or ':'")
+		}
+		// Older nested vector tables may reserve semicolon for the parent.
+		if (d.kind == "vec2" || d.kind == "vec3") && d.attrs["sep"] == "" && slices.ContainsFunc(parentSeps, func(s string) bool { return strings.Contains(s, ";") }) {
+			sep = ":"
+			d.attrs["sep"] = sep
 		}
 		for _, psep := range parentSeps {
 			if strings.ContainsAny(sep, psep) {
@@ -646,7 +664,7 @@ func (d *dtype) checkDefinition(parentSeps []string) {
 			if key == "" {
 				invalid("ref.list_need_index", t.name)
 			}
-			if !slices.Contains(split(t.key), key) {
+			if !slices.ContainsFunc(t.indexes, func(i tableIndex) bool { return i.name == key }) {
 				invalid("ref.list_invalid_index", t.name+"."+key)
 			}
 		case "one":

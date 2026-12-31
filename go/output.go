@@ -139,12 +139,12 @@ func (p *project) binInput(t *table) string {
 			columns = append(columns, f)
 		}
 	}
-	h.Write(encode([]any{"bin8", len(columns), len(t.rows)}))
+	h.Write(encode([]any{"bin9", len(columns), len(t.rows)}))
 	for _, f := range columns {
 		add(f.raw)
 	}
 	for r := t.s.start; r < len(t.s.rows); r++ {
-		if strings.HasPrefix(t.s.cell(r, 0), "#") || t.s.emptyRecord(r) {
+		if t.s.skipRecord(r) {
 			continue
 		}
 		for _, f := range columns {
@@ -167,7 +167,7 @@ func (p *project) generate(stats M) {
 		if data {
 			key = "outputDataDir"
 		}
-		dir := filepath.Clean(p.x(target, key, filepath.Join("Gen", p.target, target)))
+		dir := filepath.Clean(p.x(target, key, filepath.Join(p.opt.val("out", filepath.Join("Gen", p.target)), target)))
 		abs := absolute(dir)
 		if contains(abs, absolute(p.dir)) || contains(abs, absolute(".")) {
 			fail("output", "Unsafe output directory %s", dir)
@@ -200,7 +200,7 @@ func (p *project) generate(stats M) {
 			}
 			validateName(ext)
 			names := map[string]bool{}
-			for _, t := range p.visible() {
+			for _, t := range p.visibleTables {
 				name := strings.ReplaceAll(t.out, "\\", "/") + "." + ext
 				validateOutput(dir, name)
 				if names[strings.ToLower(name)] {

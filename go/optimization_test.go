@@ -115,6 +115,7 @@ func BenchmarkQuery(b *testing.B) {
 func FuzzDefinition(f *testing.F) {
 	for _, seed := range [][3]string{
 		{"map<string:list<int>#sep=;>", "id|x", "a:1;2"},
+		{"map<string:vec2>", "id", "a=1;2|b=0;0"},
 		{"list<vec3>", "id", "1:2:3"},
 		{"int#range=[1..9]", "id+", "3"},
 		{"int!?", "id||x", "null"},

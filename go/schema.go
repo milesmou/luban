@@ -94,6 +94,12 @@ func (p *project) scan() {
 	}))
 }
 func (p *project) readInput(file, abs string) {
+	if p.opt["checkExcel"] != nil {
+		if strings.EqualFold(filepath.Ext(file), ".csv") {
+			p.auditCSV(file, abs)
+		}
+		return
+	}
 	headersOnly := p.action != ""
 	switch strings.ToLower(filepath.Ext(file)) {
 	case ".csv":
@@ -125,6 +131,8 @@ type field struct {
 }
 type table struct {
 	indexes                               []tableIndex
+	byField                               map[string]*field
+	sources                               []*table
 	defaultIndex                          bool
 	name, record, key, mode, out, comment string
 	groups, deps                          []string
@@ -138,14 +146,7 @@ type table struct {
 func (t *table) summary() M {
 	return M{"name": t.name, "key": t.key, "file": t.s.input()}
 }
-func (t *table) field(name string) *field {
-	for _, f := range t.fields {
-		if f.name == name {
-			return f
-		}
-	}
-	return nil
-}
+func (t *table) field(name string) *field { return t.byField[name] }
 
 func short(s string) string { i := strings.LastIndex(s, "."); return s[i+1:] }
 func ns(s string) string    { return strings.TrimSuffix(strings.TrimSuffix(s, short(s)), ".") }
@@ -405,10 +406,13 @@ func (p *project) schema() {
 		p.addTable(s, join(namespace, "Tb"+v), join(namespace, "T"+v), c)
 	}
 	for _, t := range p.tables {
-		seen := map[string]bool{}
+		t.byField = make(map[string]*field, len(t.fields))
+		if p.active(t.groups) {
+			p.visibleTables = append(p.visibleTables, t)
+		}
 		for _, f := range t.fields {
 			f.path = t.record + "." + f.name
-			p.compileField(t, f, seen)
+			p.compileField(t, f)
 		}
 		p.compileIndexes(t)
 	}
@@ -423,6 +427,12 @@ func (p *project) schema() {
 			}()
 		}
 		slices.Sort(t.deps)
+		if p.active(t.groups) {
+			for _, name := range t.deps {
+				target := p.byName[name]
+				target.sources = append(target.sources, t)
+			}
+		}
 	}
 }
 
@@ -474,7 +484,7 @@ func (p *project) find(name string) *table {
 	var match []*table
 	var names []string
 	qualified := join(ns(name), "Tb"+short(name))
-	for _, t := range p.visible() {
+	for _, t := range p.visibleTables {
 		if name == t.name {
 			return t
 		}
@@ -491,7 +501,7 @@ func (p *project) find(name string) *table {
 	}
 	return match[0]
 }
-func (p *project) compileField(t *table, f *field, seen map[string]bool) {
+func (p *project) compileField(t *table, f *field) {
 	header := "##group"
 	defer func() {
 		if r := recover(); r != nil {
@@ -504,13 +514,13 @@ func (p *project) compileField(t *table, f *field, seen map[string]bool) {
 	}()
 	p.checkGroups(f.groups)
 	header = ""
-	if seen[f.name] {
+	if t.byField[f.name] != nil {
 		coded("schema", "error.def.field.duplicate", "Duplicate field "+f.path)
 	}
 	if !valid(f.name) {
 		schemaErr("Duplicate or invalid field %s", f.path)
 	}
-	seen[f.name] = true
+	t.byField[f.name] = f
 	header = "##type"
 	if f.raw == "" {
 		coded("schema", "error.schema.title_type_missing", "Missing type for "+f.name)

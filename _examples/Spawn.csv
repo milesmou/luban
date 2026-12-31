@@ -1,0 +1,4 @@
+﻿##var,id,pos,offset,anchor,waypoints
+##type,int,vec2,vec3,vec2?,list<vec2>
+,1,10.5;20,1;-2.5;3,,0;0|5;10
+,2,3;4,0;0;0,1;1,2;2

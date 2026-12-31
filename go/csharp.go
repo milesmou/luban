@@ -73,7 +73,7 @@ func (g *generator) csharp() {
 	}
 	byNS := map[string][]*table{}
 	var subs []string
-	for _, t := range g.visible() {
+	for _, t := range g.visibleTables {
 		sub := ns(t.name)
 		if sub != "" && byNS[sub] == nil {
 			subs = append(subs, sub)
@@ -133,16 +133,16 @@ func (g *generator) csTable(t *table) {
 	} else {
 		g.line("    public IReadOnlyList<%s> DataList => rows;", record)
 	}
-	indexes := split(t.key)
+	indexes := t.indexes
 	for i, index := range indexes {
 		var types, keys, args, values []string
-		for j, key := range strings.Split(index, "+") {
-			typ := g.csType(t.field(key).typ)
+		for j, key := range index.fields {
+			typ := g.csType(key.typ)
 			n := fmt.Sprintf("k%d", j)
 			keys = append(keys, n)
 			args = append(args, typ+" "+n)
 			types = append(types, typ)
-			values = append(values, "v."+g.fieldName(key))
+			values = append(values, "v."+g.fieldName(key.name))
 		}
 		tuple := func(a []string) string {
 			if len(a) == 1 {
@@ -163,7 +163,7 @@ func (g *generator) csTable(t *table) {
 		if t.mode == "map" {
 			fn += "OrDefault"
 		} else if len(indexes) > 1 {
-			fn += "By" + indexSuffix(index)
+			fn += "By" + indexSuffix(index.name)
 		}
 		g.line("    public %s %s(%s) => %s.TryGetValue(%s, out var v) ? v : default;", record, fn, strings.Join(args, ","), id, tuple(keys))
 	}

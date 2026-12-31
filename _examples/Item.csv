@@ -1,0 +1,6 @@
+﻿##var,id,title,quality,price,icon,note,#备注
+##type,int,string,string#set=COMMON|RARE,int#range=[0..9999],string,string?,
+##group,,,,s,c,,
+##,编号,名称,品质,售价,图标,说明,内部记录
+,1001,木剑,COMMON,20,sword,,初始武器
+,1002,"药水,小瓶",RARE,50,potion,恢复生命,消耗品

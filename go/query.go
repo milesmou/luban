@@ -23,15 +23,14 @@ func (p *project) query(t *table) any {
 	}
 	include(t)
 	if p.action == "refs" {
-		var sources []*table
-		for _, u := range p.visible() {
-			if slices.Contains(u.deps, t.name) {
-				include(u)
-				sources = append(sources, u)
-			}
+		sources := make(map[*table]bool, len(t.sources))
+		for _, source := range t.sources {
+			include(source)
+			sources[source] = true
 		}
+		p.keep = func(u *table, _ M) bool { return sources[u] }
 		p.validate(needed)
-		return p.references(t, sources)
+		return p.references(t, t.sources)
 	}
 	if len(p.args) > 0 && t.field(t.key) == nil {
 		cli("get by ID requires a single primary key")
@@ -194,36 +193,7 @@ func (p *project) queryRow(w *bytes.Buffer, fields []*field, m M) {
 		comma = true
 		w.Write(encode(f.name))
 		w.WriteByte(':')
-		p.queryValue(w, f.typ, m[f.name])
+		w.Write(encode(m[f.name]))
 	}
 	w.WriteByte('}')
-}
-func (p *project) queryValue(w *bytes.Buffer, d *dtype, v any) {
-	if v == nil {
-		w.WriteString("null")
-		return
-	}
-	if len(d.args) > 0 {
-		w.WriteByte('[')
-		for i, x := range v.([]any) {
-			if i > 0 {
-				w.WriteByte(',')
-			}
-			if len(d.args) == 1 {
-				p.queryValue(w, d.args[0], x)
-			} else {
-				w.WriteByte('[')
-				for j, y := range x.([]any) {
-					if j > 0 {
-						w.WriteByte(',')
-					}
-					p.queryValue(w, d.args[j], y)
-				}
-				w.WriteByte(']')
-			}
-		}
-		w.WriteByte(']')
-		return
-	}
-	w.Write(encode(v))
 }

@@ -67,7 +67,7 @@ def check_defaults():
     call("-t", "client", "-c", "cs", "js", "gd")
     assert {p.name for p in (gen / "client").iterdir()} == {"cs", "js", "gd", "bin"}
     assert (gen / "client/bin/tbitem.bin").read_bytes() == (root / "gd/data/tbitem.bin").read_bytes()
-    call("-t", "server", "-c", "cs", "-x", "outputCodeDir=codeonly")
+    call("-t", "server", "-c", "cs", "--codeOnly", "--codeDir", "codeonly")
     assert list((root / "codeonly").iterdir()) == [root / "codeonly/Schema.cs"] and not (gen / "server").exists()
     call("-t", "server", "-c", "cs", "-x", "outputCodeDir=codeonly", "outputDataDir=customData")
     assert (root / "customData/tbitem.bin").exists()

@@ -16,6 +16,15 @@ BIN = ROOT / "go" / "bin"
 NPM_ROOT = BIN / "npm"
 DOCS = ("Agent使用说明文档.md", "数据表配置说明文档.md")
 
+EXAMPLES = ("_examples/Item.csv", "_examples/Shop.csv", "_examples/Spawn.csv")
+
+
+def example_csv(name: str) -> bytes:
+    # Preserve BOM and Excel line endings regardless of checkout configuration.
+    text = (ROOT / name).read_text(encoding="utf-8-sig")
+    return text.replace("\n", "\r\n").encode("utf-8-sig")
+
+
 SCOPE = "@milesmou"
 MAIN_PKG_NAME = f"{SCOPE}/luban"
 REPO_URL = "git+https://github.com/milesmou/luban.git"
@@ -97,6 +106,7 @@ def build_zip(binaries: dict[str, bytes]) -> Path:
         "luban.exe": binaries["win32-x64"],
         "luban": binaries["darwin-arm64"],
         **{name: (ROOT / "docs" / name).read_bytes() for name in DOCS},
+        **{name: example_csv(name) for name in EXAMPLES},
     }
     with TemporaryDirectory(dir=BIN) as temp:
         path = Path(temp) / "luban.zip"
@@ -104,7 +114,7 @@ def build_zip(binaries: dict[str, bytes]) -> Path:
             for name, data in files.items():
                 info = ZipInfo(name)
                 info.create_system = 3
-                mode = 0o644 if name in DOCS else 0o755
+                mode = 0o755 if name in ("luban", "luban.exe") else 0o644
                 info.external_attr = (stat.S_IFREG | mode) << 16
                 archive.writestr(info, data, compress_type=ZIP_DEFLATED)
         with ZipFile(path) as archive:
@@ -181,6 +191,10 @@ def build_main_package(version: str) -> Path:
             raise FileNotFoundError(f"Required Agent doc missing: {src}")
         shutil.copy2(src, docs_out / doc_name)
 
+    (pkg_dir / "_examples").mkdir()
+    for name in EXAMPLES:
+        (pkg_dir / name).write_bytes(example_csv(name))
+
     optional_deps = {f"{SCOPE}/luban-{suffix}": version for suffix, *_ in TARGETS}
     target_map = {
         f"{npm_os}-{npm_cpu}": {"pkg": f"{SCOPE}/luban-{suffix}", "bin": f"bin/{binary_name}"}
@@ -211,7 +225,7 @@ def build_main_package(version: str) -> Path:
             "main": "index.js",
             "types": "index.d.ts",
             "bin": {"luban": "bin/luban.js"},
-            "files": ["bin", "docs", "index.js", "index.d.ts", "LICENSE", "README.md"],
+            "files": ["bin", "docs", "_examples", "index.js", "index.d.ts", "LICENSE", "README.md"],
             "optionalDependencies": optional_deps,
             "publishConfig": {"access": "public"},
         },

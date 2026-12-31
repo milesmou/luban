@@ -135,7 +135,19 @@ func TestFieldParsingAndValidation(t *testing.T) {
 		{`string#regex=^(?<a>ab)\\k<a>$`, "abab", "", "error.validator.regex.invalid"},
 		{"int#regex=1", "1", "", "error.validator.regex.unsupported_type"},
 
-		// #size & generic containers (default sep=|, map k:v)
+		// #size & generic containers (default sep=|, map k=v)
+		{"vec2", "1;2", `[{"id":1,"value":{"x":1,"y":2}}]`, ""},
+		{"vec3", "1;-2;3", `[{"id":1,"value":{"x":1,"y":-2,"z":3}}]`, ""},
+		{"vec2#sep=:", "1;2", "", "error.data.parse_failed"},
+		{"vec2#sep=;", "1:2", "", "error.data.parse_failed"},
+		{"map<int:int>", "1=2|3=4", `[{"id":1,"value":[[1,2],[3,4]]}]`, ""},
+		{"map<string:string>", "url=https://a.b?k=v", `[{"id":1,"value":[["url","https://a.b?k=v"]]}]`, ""},
+		{"map<string:string>", "url:https://a.b?k=v", `[{"id":1,"value":[["url","https://a.b?k=v"]]}]`, ""},
+		{"map<string:vec2>", "home=1;2", `[{"id":1,"value":[["home",{"x":1,"y":2}]]}]`, ""},
+		{"list<vec2>#sep=;", "1:2;3:4", `[{"id":1,"value":[{"x":1,"y":2},{"x":3,"y":4}]}]`, ""},
+		{"map<int:int>#sep==", "1=2", "", "error.schema.separator_conflict"},
+		{"int#ref=Test", "1", `[{"id":1,"value":1}]`, ""},
+		{"int#ref=Test?", "0", `[{"id":1,"value":0}]`, ""},
 		{"list<int>", "1|2", `[{"id":1,"value":[1,2]}]`, ""},
 		{"list<int>", "1,2", "", "error.data.parse_failed"},
 		{"list<int>#sep=:", "1:2", `[{"id":1,"value":[1,2]}]`, ""},
