@@ -51,11 +51,11 @@ def check_agent(exe):
             payload = (examples / name).read_bytes()
             assert payload.startswith(b"\xef\xbb\xbf") and b"\r\n" in payload
             assert payload == (data / name).read_bytes()
-        assert call("--checkExcel", "--dataDir", str(examples))["csvFiles"] == 3
+        assert call("excel", "--dataDir", str(examples))["csvFiles"] == 3
         audit_dir = root / "Audit"
         audit_dir.mkdir()
         audit_file = audit_dir / "Test.csv"
-        audit = ("--checkExcel", "--dataDir", str(audit_dir))
+        audit = ("excel", "--dataDir", str(audit_dir))
         assert call(*audit)["csvFiles"] == 0
         audit_file.write_text("##var,id,code\n##type,int,string\n,1,0012\n,2,1E10\n,3,1-2\n"
                               ",4,1234567890123456\n,5,1:2\n,6,=1+2\n,7,123\n,8,TRUE\n#,9,@formula\n", encoding="utf8")
@@ -98,15 +98,14 @@ def check_agent(exe):
         assert call(*audit)["csvFiles"] == 1
         assert call("get", "Test", "--dataDir", str(audit_dir))[0]["items"] == [[1, 2], [3, 4]]
         assert failure("--dryRun")["code"] == "error.cli.dry_run_without_target"
-        for args in [("--checkExcel", "-c", "ts"), ("list", "--checkExcel"), ("--codeOnly",),
-                     ("-c", "ts", "-d", "bin", "--codeOnly"), ("-c", "cs", "ts", "--codeDir", "out"),
+        for args in [("excel", "-c", "ts"), ("list", "excel"), ("--codeOnly",),
+                     ("-c", "ts", "--bin", "--codeOnly"), ("-c", "cs", "ts", "--codeDir", "out"),
                      ("-c", "ts", "--codeOnly", "--binDir", "out"), ("--out", "out"),
-                     ("-c", "ts", "--codeDir", "out", "-x", "ts.outputCodeDir=another")]:
+                     ("-c", "ts", "--codeDir", "out", "--codeDir", "another")]:
             assert failure(*args)["category"] == "cli"
         assert not (root / "Gen").exists()
-        for alias, target in [("c", "client"), ("s", "server")]:
-            assert call("get", "Item", "-t", alias) == call("get", "Item", "-t", target)
-            assert call("-c", "ts", "-t", alias, "--dryRun") == call("-c", "ts", "-t", target, "--dryRun")
+        for invalid in ("client", "server", "custom"):
+            assert failure("-t", invalid)["code"] == "error.cli.invalid_target"
         assert "price" not in call("get", "Item", "-t", "c")[0]
         assert "icon" not in call("get", "Item", "-t", "s")[0]
         custom = ("--dataDir", str(audit_dir), "-c", "ts")
@@ -116,7 +115,7 @@ def check_agent(exe):
         assert (root / "Code/schema.ts").is_file() and (root / "Bytes/tbtest.bin").is_file()
         assert call(*custom, "cs", "--out", "Separate")["created"] == 3
         assert all((root / "Separate" / path).is_file() for path in ("ts/schema.ts", "cs/Schema.cs", "bin/tbtest.bin"))
-        assert call(*custom, "-x", "outputCodeDir=Only", "--dryRun")["created"] == 1
+        assert call(*custom, "--codeDir", "Only", "--dryRun")["created"] == 1
         assert not (root / "Gen").exists()
 
         check_csv_and_outputs(root, call, failure)
@@ -127,28 +126,35 @@ def check_agent(exe):
         (sample / "Data").mkdir(parents=True)
         (sample / "Data" / "Level.csv").write_bytes((data / "Level.csv").read_bytes())
         selected = ["--dataDir", "Sample/Data"]
-        level = call("info", "Level", *selected)
+        level, = call("info", "Level", *selected)
         assert level["bean"] == "TLevel"
-        assert level["name"] == "TbLevel" and level["key"] == "id" and level["fields"]["exp"] == "int"
+        assert level["name"] == "Level" and level["key"] == "id" and level["fields"]["exp"] == "int"
         assert call("get", "Level", "2", *selected) == [{"id": 2, "exp": 250}]
-        stats = call("-c", "cs", *selected, "-x", "outputCodeDir=Sample/Gen/all/cs",
-                     "outputDataDir=Sample/Gen/all/bin")
+        stats = call("-c", "cs", *selected, "--codeDir", "Sample/Gen/all/cs",
+                     "--binDir", "Sample/Gen/all/bin")
         assert stats["tables"] == 1 and stats["records"] == 2
         assert list((sample / "Gen/all/cs").iterdir()) == [sample / "Gen/all/cs/Schema.cs"]
         assert (sample / "Gen/all/bin/tblevel.bin").is_file()
-        call("-c", "cs", *selected, "-x", "outputCodeDir=Sample/Gen/custom/cs",
-             "cs.outputFile=LevelSchema.cs", "outputDataDir=Sample/Gen/custom/bin")
+        call("-c", "cs", *selected, "--codeDir", "Sample/Gen/custom/cs",
+             "--file", "LevelSchema.cs", "--binDir", "Sample/Gen/custom/bin")
         assert (sample / "Gen/custom/cs/LevelSchema.cs").is_file()
-        preview = call("-t", "client", "-c", "ts", "--dryRun")
+        preview = call("-t", "c", "-c", "ts", "--dryRun")
         paths = {Path(c["path"]).as_posix() for c in preview["changes"]}
-        assert {"Gen/client/ts/schema.ts", "Gen/client/bin/tbitem.bin"} <= paths
+        assert {"Gen/c/ts/schema.ts", "Gen/c/bin/tbitem.bin"} <= paths
         assert not (root / "Gen").exists()
 
         item, shop, spawn = call("info", "Item", "Shop", "Spawn")
-        assert item == call("info", "Item")
+        assert [item] == call("info", "Item")
         assert "beans" not in item and "enums" not in item
-        assert shop["dependencies"] == ["TbItem"]
+        assert shop["dependencies"] == ["Item"]
         assert spawn["fields"]["pos"] == "vec2" and spawn["fields"]["offset"] == "vec3"
+        assert shop["details"]["item_id"]["resolvedType"] == "int"
+        assert shop["details"]["bonus_id"]["resolvedType"] == "int?"
+        assert "bonus_id" not in call("get", "Shop", "1")[0]
+        assert failure("get","Item","bad")["code"] == "error.cli.invalid_query_value"
+        assert failure("get","Item","--where","price=bad")["code"] == "error.cli.invalid_query_value"
+        assert failure("get","TbItem")["code"] == "error.cli.unknown_table"
+        assert failure("-t","c","-t","all")["value"] == ["c","all"]
         assert call("get", "Game") == [{"max_level": 80, "debug_mode": False}]
         assert call("get", "Spawn", "1") == [{
             "id": 1, "pos": {"x": 10.5, "y": 20}, "offset": {"x": 1, "y": -2.5, "z": 3},
@@ -161,15 +167,15 @@ def check_agent(exe):
         assert call("get", "Item", "--limit", "0") == []
         assert call("get", "Item", "--offset", "200") == []
         assert call("get", "Item", "--where", "note=null")[0]["id"] == 1001
-        failure("get", "Item", "--where", "price=20", "-t", "client")
+        failure("get", "Item", "--where", "price=20", "-t", "c")
         failure("get", "Spawn", "--where", "pos=10.5:20")
         failure("get", "Item", "--where", "x")
         failure("get", "Item", "--limit", "-1")
         failure("get", "Item", "--offset", "x")
         failure("info", "Item", "--limit", "1")
         failure("refs", "Item")
-        assert call("deps", "Shop") == {k:shop[k] for k in ("name", "dependencies", "dependents")}
-        assert call("deps", "Item", "Shop") == [call("deps", "Item"), call("deps", "Shop")]
+        assert call("deps", "Shop")[0] == {k:shop[k] for k in ("name", "dependencies", "dependents")}
+        assert call("deps", "Item", "Shop") == call("deps", "Item") + call("deps", "Shop")
         failure("deps")
         assert call("get", "Item", "--fields", "title,id", "--where", "quality=COMMON") == [{"title":"\u6728\u5251","id":1001}]
         assert call("get", "Item", "1002", "1001", "--fields", "id", "--offset", "1") == [{"id":1001}]
@@ -178,29 +184,29 @@ def check_agent(exe):
         assert call("get", "Item", "1002", "1002", "9999", "--count") == {"count":2}
         assert call("get", "Item", "--where", "id=0", "--count") == {"count":0}
         for arg in ("price", "unknown", "id,id", "id,"):
-            assert failure("get", "Item", "-t", "client", "--fields", arg)["code"]=="error.cli.invalid_projection"
+            assert failure("get", "Item", "-t", "c", "--fields", arg)["code"]=="error.cli.invalid_projection"
         for args in [("info", "Item", "--count"), ("list", "--fields", "id"),
                      ("get","Item","--count","--limit","1"), ("get","Item","--count","--fields","id")]:
             assert failure(*args)["category"]=="cli"
         failure("info", "Item", "Missing")
         assert failure("info", "Itme")["table"] == "Itme"
-        write("Inventory", '##var,id,items,by_key\n##type,int,list<int#ref=TbItem>,map<string:int#ref=TbItem>\n,9,1001|1002,a:1001\n')
-        refs = call("refs", "Item", "1001")
+        write("Inventory", '##var,id,items,by_key\n##type,int,list<ref<Item>>,map<string:ref<Item>>\n,9,1001|1002,a=1001\n')
+        refs = call("refs", "Item", "1001")[0]["references"]
         hits = {(r["table"], r.get("id"), r["field"]) for r in refs}
-        assert {("TbShop", 1, "item_id"), ("TbShop", 2, "bonus_id"),
-                ("TbInventory", 9, "items[0]"), ("TbInventory", 9, "by_key[0].value")} <= hits, refs
-        assert any(r["table"] == "TbBundleReward" and r["record"] == 1 and r["field"] == "item_id" for r in refs)
-        assert call("refs", "Item", "0") == []
+        assert {("Shop", 1, "item_id"), ("Shop", 2, "bonus_id"),
+                ("Inventory", 9, "items[0]"), ("Inventory", 9, "by_key[0].value")} <= hits, refs
+        assert any(r["table"] == "BundleReward" and r["record"] == 1 and r["field"] == "item_id" for r in refs)
+        assert call("refs", "Item", "0")[0]["references"] == []
         assert call("refs", "Item", "1002", "0", "1001") == [
-            {"key":"1002","references":call("refs","Item","1002")},
+            {"key":"1002","references":call("refs","Item","1002")[0]["references"]},
             {"key":"0","references":[]},{"key":"1001","references":refs}]
-        write("Probe", "##var,id,loot\n##type,int,map<string:list<int>#sep=;>\n,1,a:1;2\n,2,b:3;x\n")
+        write("Probe", "##var,id,loot\n##type,int,map<string:list<int>#sep=;>\n,1,a=1;2\n,2,b=3;x\n")
         for args in [("--limit","1"), ("--count",), ("1","--fields","id")]:
             err=failure("get","Probe",*args)
-            assert err["fieldPath"]=="{TProbe}.loot[0].value[1]" and err["elementValue"]=="x" and err["value"]=="b:3;x",err
-        write("Probe","##global,##type,\nlimit,int,3\nname,int#ref=TbUnknown,1\n")
+            assert err["fieldPath"]=="{TProbe}.loot[0].value[1]" and err["elementValue"]=="x" and err["value"]=="b=3;x",err
+        write("Probe","##global,##type,\nlimit,int,3\nname,ref<Unknown>,1\n")
         err=failure("info","Probe")
-        assert (err["file"],err["row"],err["column"],err["rawType"])==("Probe.csv",3,2,"int#ref=TbUnknown"),err
+        assert (err["file"],err["row"],err["column"],err["rawType"])==("Probe.csv",3,2,"ref<Unknown>"),err
         (data/"Probe.csv").unlink()
         book=Workbook()
         sheet=book.active
@@ -218,29 +224,19 @@ def check_agent(exe):
             assert failure(option, "Item")["category"] == "cli"
         for target in ["cs-bin", "cs-dotnet-json", "typescript-bin", "typescript-json",
                        "javascript-bin", "javascript-json", "gdscript-json"]:
-            assert failure("-c", target)["target"] == target
+            assert failure("-c", target)["code_target"] == target
         for lang in ("cs", "ts", "js", "gd"):
-            assert failure("-c", "gd", lang + "-json")["target"] == lang + "-json"
-        assert failure("-d", "bin", "json")["expected"] == ["bin"]
-        for arg in ("json.compact=false", "json.fileExt=txt", "compact=true", "json.outputDataDir=Gen/json",
-                    "fileEncoding=utf8", "ts.fileEncoding=utf-16le", "lineEnding=crlf", "code.lineEnding=lf",
-                    "dataExporter=null", "outputSaver=null", "bin.outputSaver=null",
-                    "outputSaver.cleanUpOutputDir=false", "pathValidator.rootDir=.",
-                    "tableNameFormat=Config{0}", "valueTypeNameFormat=Row{0}",
-                    "tableImporter.tableNameFormat=Config{0}", "filePattern=#(.*)"):
-            assert failure("-c", "ts", "-x", arg)["category"] == "cli"
-        bad_vec = failure("-c", "cs", "-x", "cs.vector=godot")
-        assert bad_vec["code"] == "error.cli.invalid_option" and bad_vec["expected"] == ["dotnet", "unity"]
-        assert failure("-c", "ts", "-x", "outputCodeDr=bad")["option"] == "outputCodeDr"
-        assert failure("-c", "ts", "-x", "ts.outputCodeDr=bad")["option"] == "ts.outputCodeDr"
+            assert failure("-c", "gd", lang + "-json")["code_target"] == lang + "-json"
+        for flag in ("-d", "-x", "--xargs", "--dataTarget", "--checkExcel", "--topModule", "--fieldNaming"):
+            assert failure(flag)["option"] == flag
         assert not (root / "Gen").exists()
-        call("-d", "bin")
+        call("--bin")
         before = {p: p.read_bytes() for p in (root / "Gen").rglob("*") if p.is_file()}
         assert before
         (root / "Empty").mkdir()
         assert call("list", "--dataDir", "Empty") == []
         assert call("schema", "--dataDir", "Empty")["tables"] == []
-        for args in [("-d", "bin"), ("-c", "ts"), ("-d", "bin", "--dryRun")]:
+        for args in [("--bin",), ("-c", "ts"), ("--bin", "--dryRun")]:
             err = failure("--dataDir", "Empty", *args)
             assert err["code"] == "error.schema.no_tables" and Path(err["dataDir"]) == root / "Empty"
         for meta in ("__tables__.csv", "__beans__.csv", "__enums__.csv"):
@@ -260,26 +256,29 @@ def check_agent(exe):
             assert failure("--dataDir", "BadA1")["code"] == code
         write("Broken", '##var,id,a,b,c\n##type,int,int,int#range=[0..3],string#set=COMMON|RARE\n,1,x,8,INVALID\n,2,y,2,COMMON\n')
         assert call("get", "Shop", "1")[0]["item_id"] == 1001
-        assert call("refs", "Item", "1001") == refs
-        report = call("-d", "bin", error=True)
+        assert call("refs", "Item", "1001")[0]["references"] == refs
+        report = call("--bin", error=True)
         errors = {(r["row"], r["field"]): r for r in report["errors"]}
-        assert report["errorCount"] == 4 and all(e["hint"] for e in errors.values()), errors
+        assert report["errorCount"] == 3 and errors[3,"a"]["count"] == 2 and all(e["hint"] for e in errors.values()), errors
         assert errors[3, "a"]["expectedType"] == "int" and errors[3, "b"]["expected"] == "[0..3]"
         assert errors[3, "c"]["expected"] == ["COMMON", "RARE"]
         assert {p: p.read_bytes() for p in (root / "Gen").rglob("*") if p.is_file()} == before
         write("Broken", "##var,id\n##type,int\n" + ",bad\n" * 51)
         report = call(error=True)
-        assert report["errorCount"] == 50 and report["truncated"] is True
+        assert report["errorCount"] == 1 and report["errors"][0]["count"] == 51 and report["errors"][0]["sampleRows"] == [3,4,5]
         assert all(e["code"] == "error.data.parse_failed" for e in report["errors"])
+        write("Broken", "##var,id," + ",".join(f"x{i}" for i in range(51)) + "\n##type,int" + ",int"*51 + "\n,1" + ",bad"*51)
+        report=call(error=True)
+        assert report["errorCount"] == 50 and report["truncated"]
         write("Broken", '##var,id\n##type,int\n,"unterminated')
         assert call("get", "Item", "1001")[0]["id"] == 1001
         failure("get", "Broken")
         write("Broken", "##var,id\n##type,int\n,1\n")
-        write("Alpha", "##var,id,beta\n##type,int,int#ref=TbBeta\n,-1,1\n")
-        write("Beta", "##var,id,alpha\n##type,int,int#ref=TbAlpha\n,1,-1\n")
+        write("Alpha", "##var,id,beta\n##type,int,ref<Beta>\n,-1,1\n")
+        write("Beta", "##var,id,alpha\n##type,int,ref<Alpha>\n,1,-1\n")
         assert call("get", "Alpha", "-1")[0]["beta"] == 1
-        assert call("refs", "Alpha", "-1") == [{"table": "TbBeta", "id": 1, "field": "alpha"}]
-        write("Beta", "##var,id,alpha\n##type,int,int#ref=TbAlpha\n,bad,-1\n")
+        assert call("refs", "Alpha", "-1")[0]["references"] == [{"table": "Beta", "id": 1, "field": "alpha"}]
+        write("Beta", "##var,id,alpha\n##type,int,ref<Alpha>\n,bad,-1\n")
         report = call("get", "Alpha", error=True)
         assert report["errorCount"] == 1 and report["errors"][0]["field"] == "id"
         book = Workbook()
@@ -319,20 +318,20 @@ def check_agent(exe):
         assert call(*options)["records"] == 4
         assert call("get", "Global", *options) == [{"limit": 42}]
         assert call("get", "Plan", *options) == [{"id": 1, "type": 2}, {"id": 2, "type": 3}]
-        assert call(*options, "-c", "ts", "-x", "outputDataDir=ExcelBin", "outputCodeDir=ExcelTS")["tables"] == 3
-        assert call(*options, "-c", "cs", "-x", "cs.vector=unity", "--dryRun")["tables"] == 3
-        assert failure(*options, "-c", "cs", "--fieldNaming", "PascalCase", "--dryRun")["code"] == "error.def.field.csharp_name_conflict"
-        assert call("info", "Plan", *options)["bean"] == "TPlan"
+        assert call(*options, "-c", "ts", "--binDir", "ExcelBin", "--codeDir", "ExcelTS")["tables"] == 3
+        assert call(*options, "-c", "cs", "--unity", "--dryRun")["tables"] == 3
+        assert failure(*options, "-c", "cs", "--naming", "PascalCase", "--dryRun")["code"] == "error.def.field.csharp_name_conflict"
+        assert call("info", "Plan", *options)[0]["bean"] == "TPlan"
 
         records = root / "Records"
         (records / "battle").mkdir(parents=True)
         (records / "Guide.csv").write_text("##var,id\n##type,int\n,1\n", encoding="utf8")
-        chapter = records / "battle/#TbChapter.csv"
+        chapter = records / "battle/Chapter.csv"
         chapter.write_text("##var,id,title\n##type,int,string\n,1,序章\n", encoding="utf8")
         scope = ["--dataDir", "Records"]
         schema = call("schema", *scope)
         assert {t["fullName"]: t["valueType"] for t in schema["tables"]} == {
-            "TbGuide": "TGuide", "battle.TbChapter": "battle.TChapter"}
+            "Guide": "TGuide", "battle.Chapter": "battle.TChapter"}
         chapter.write_text("##var,id\n##type,int\n,bad\n", encoding="utf8")
         assert failure("get", "battle.Chapter", *scope)["fieldPath"].endswith("TChapter}.id")
 
@@ -344,25 +343,24 @@ def check_agent(exe):
         output = root / "Gen/names"
         for flags, key, field in [
             ([], "item_id", "maxHTTPCount"),
-            (["--fieldNaming=original"], "item_id", "maxHTTPCount"),
-            (["--fieldNaming", "camelCase"], "itemId", "maxHTTPCount"),
-            (["--fieldNaming", "PascalCase"], "ItemId", "MaxHTTPCount"),
-            (["--fieldNaming", "snake_case"], "item_id", "max_http_count"),
+            (["--naming=original"], "item_id", "maxHTTPCount"),
+            (["--naming", "camelCase"], "itemId", "maxHTTPCount"),
+            (["--naming", "PascalCase"], "ItemId", "MaxHTTPCount"),
+            (["--naming", "snake_case"], "item_id", "max_http_count"),
         ]:
             call(*targets, *flags)
             assert (output / "bin/tbentry.bin").read_bytes() == bytes([1, 1, 2])
             for lang, receiver in [("cs", "v"), ("js", "row"), ("ts", "row"), ("gd", "row")]:
                 code = "\n".join(p.read_text(encoding="utf8") for p in (output / lang).rglob("*." + lang))
                 assert f"{receiver}.{key}" in code and f".{field} =" in code, (lang, flags)
-        assert call("get", "Entry", "1", "--dataDir", "Names", "--fieldNaming", "camelCase") == [
-            {"item_id": 1, "maxHTTPCount": 2}]
-        bad = failure(*targets, "--fieldNaming", "default")
+        assert failure("get", "Entry", "1", "--dataDir", "Names", "--naming", "camelCase")["code"] == "error.cli.incompatible_option"
+        bad = failure(*targets, "--naming", "default")
         assert bad["code"] == "error.cli.invalid_field_naming" and bad["value"] == "default"
         assert "language" in bad["expected"] and "default" not in bad["expected"]
         for field, code in [("itemId", "field_name_conflict"), ("_1", "invalid_field_name"),
                             ("Class", "field_preserved_keyword")]:
             source.write_text(f"##var,item_id,{field}\n##type,int,int\n,1,2\n", encoding="utf8")
-            assert failure(*targets, "--fieldNaming", "camelCase", "--dryRun")["code"] == "error.codegen." + code
+            assert failure(*targets, "--naming", "camelCase", "--dryRun")["code"] == "error.codegen." + code
         print(f"{calls} Agent CLI checks passed")
 
 
@@ -386,8 +384,8 @@ def check_csv_and_outputs(root, call, failure):
     assert failure("format", *selected)["code"] == "error.data.encoding"
     assert item.read_bytes() == payload
     shop.write_bytes(b"##var,id,items,links,labels,other,empty\n"
-                     b"##type,int,list<ref<Item>>,map<ref<Item>:ref<Item>>,map<string:string>#kvsep=:,ref<Item?>,ref<Item>?\n"
-                     b",1,1|2,2=1,x=y:hello,,,\n")
+                     b"##type,int,list<ref<Item>>,map<ref<Item>:ref<Item>>,map<string:string>,ref<Item>?,ref<Item>?\n"
+                     b",1,1|2,2=1,x:y=hello,,,\n")
     before = call("get", "Item", *selected)
     assert before[0]["name"] == ' a,b"c\nd ' and before[1]["name"] == "two"
     assert call("format", "--dryRun", *selected)["updated"] == 2 and item.read_bytes() == payload
@@ -397,24 +395,24 @@ def check_csv_and_outputs(root, call, failure):
     assert call("format", *selected)["unchanged"] == 2
     assert before == call("get", "Item", *selected)
     row = call("get", "Shop", *selected)[0]
-    assert row["items"] == [1, 2] and row["links"] == [[2, 1]] and row["labels"] == [["x=y", "hello"]]
-    assert len(call("refs", "Item", "1", *selected)) == 2
+    assert row["items"] == [1, 2] and row["links"] == [[2, 1]] and row["labels"] == [["x:y", "hello"]]
+    assert len(call("refs", "Item", "1", *selected)[0]["references"]) == 2
     for opt, value, code in [("--fields", "missing", "invalid_projection"), ("--where", "bad=x", "invalid_filter_field"),
                              ("--where", "items=x", "invalid_filter_type")]:
         e = failure("get", "Shop", opt, value, *selected)
-        assert e["table"] == "TbShop" and e["option"] == opt and e["code"] == "error.cli." + code
+        assert e["table"] == "Shop" and e["option"] == opt and e["code"] == "error.cli." + code
     for args in [("format", "-c", "ts"), ("format", "-t", "c"), ("-c", "ts", "--unity"),
                  ("-c", "cs", "ts", "--file", "file"), ("--ext", "bytes"), ("-c", "ts", "--codeOnly", "--ext", "dat"),
-                 ("-c", "cs", "--unity", "-x", "cs.vector=dotnet"), ("-c", "ts", "--file", "a", "-x", "ts.outputFile=b"),
-                 ("-d", "bin", "--noClean", "-x", "bin.cleanUpOutputDir=true")]:
+                 ("-c", "cs", "--unity", "-x", "cs.vector=dotnet"), ("-c", "ts", "--file", "a", "--file", "b"),
+                 ("--bin", "--noClean", "-x", "bin.cleanUpOutputDir=true")]:
         assert failure(*args, *selected)["category"] == "cli"
     assert failure("-t", "clinet", *selected)["code"] == "error.cli.invalid_target"
-    for args in [("--ext", ".CSV"), ("-x", "bin.fileExt=test.Xlsx")]:
-        assert failure("-d", "bin", *args, *selected)["code"] == "error.cli.invalid_extension"
+    for args in [("--ext", "CSV"), ("--ext", "Xlsx")]:
+        assert failure("--bin", *args, *selected)["code"] == "error.cli.invalid_extension"
     assert failure("-c", "ts", "--file", "x.Csv", *selected)["code"] == "error.output.input_conflict"
     args = ("-c", "ts", "--file", "Config.ts", "--ext", "bytes", "--out", "Build", *selected)
     assert call(*args, "-t", "c")["created"] == 3
-    assert call(*args, "-t", "client")["reused"] == 2
+    assert call(*args, "-t", "c")["reused"] == 2
     binary = root / "Build/bin/tbshop.bytes"
     original = binary.read_bytes()
     for extra in [(), ("--dryRun",)]:
@@ -422,10 +420,10 @@ def check_csv_and_outputs(root, call, failure):
     assert binary.read_bytes() == original and (root / "Build/ts/Config.ts").exists()
     item.write_bytes(item.read_bytes().replace(b",int,", b",string,"))
     assert call(*args, "-t", "c")["reused"] == 0 and binary.read_bytes() != original
-    call("-d", "bin", *selected, "--out", "Build", "-t", "c", "--noClean")
+    call("--bin", *selected, "--out", "Build", "-t", "c", "--noClean")
     assert binary.exists()
-    assert call("-d", "bin", *selected, "--out", "Build", "-t", "c")["deleted"] == 2
-    for invalid, code in [("ref<Shop>", "ref_cycle"), ("map<int:int>#kvsep=|", "separator_conflict"),
-                          ("map<int:int>#kvsep=", "invalid_kvsep"), ("int#kvsep=:", "invalid_kvsep")]:
+    assert call("--bin", *selected, "--out", "Build", "-t", "c")["deleted"] == 2
+    for invalid, code in [("ref<Shop>", "ref_cycle"), ("map<int:int>#kvsep=|", "invalid_attribute"),
+                          ("map<int:int>#kvsep=", "invalid_attribute"), ("int#kvsep=:", "invalid_attribute")]:
         shop.write_text(f"##var,id,value\n##type,int,{invalid}\n" if invalid != "ref<Shop>" else "##var,id\n##type,ref<Shop>\n", encoding="utf8")
         assert failure(*selected)["code"] == "error.schema." + code

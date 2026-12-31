@@ -8,7 +8,7 @@ import (
 
 func (g *generator) csName(n string) string { return "global::" + join(g.module, n) }
 func (g *generator) csVectorNS() string {
-	if g.x("cs", "vector", "dotnet") == "unity" {
+	if g.opt["unity"] != nil {
 		return "global::UnityEngine."
 	}
 	return "global::System.Numerics."

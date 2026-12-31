@@ -58,7 +58,7 @@ func TestLimits(t *testing.T) {
 	for _, n := range []string{"9007199254740992", "-9007199254740992"} {
 		t.Run(n, func(t *testing.T) {
 			fixture(t, "##var,id\n##type,long\n,"+n)
-			reject(t, "data", "-d", "bin")
+			reject(t, "data", "--bin")
 			if _, err := os.Stat("Gen"); !os.IsNotExist(err) {
 				t.Fatal("invalid data wrote files")
 			}
@@ -67,13 +67,13 @@ func TestLimits(t *testing.T) {
 }
 func TestPreflight(t *testing.T) {
 	fixture(t, "##var,id\n##type,int\n,1")
-	reject(t, "output", "-c", "gd", "-x", "bin.outputDataDir=out", "gd.outputCodeDir=out/nested")
+	reject(t, "output", "-c", "gd", "--binDir", "out", "--codeDir", "out/nested")
 	if _, err := os.Stat("out"); !os.IsNotExist(err) {
 		t.Fatal("partial output")
 	}
 	check(os.Mkdir("out", 0755))
 	save(manifestPath(absolute("out")), []byte("{\"target\":\"bin\",\"files\":{\"../manual.txt\":\"x\"}}"))
-	reject(t, "output", "-d", "bin", "-x", "outputDataDir=out")
+	reject(t, "output", "--bin", "--binDir", "out")
 }
 func TestNestedNamespace(t *testing.T) {
 	fixture(t, "##var,id\n##type,int\n,1")
@@ -95,8 +95,8 @@ func TestNestedNamespace(t *testing.T) {
 }
 func TestGroups(t *testing.T) {
 	fixture(t, "##var,id,price\n##type,int,int\n##group,,s\n,1,42")
-	for target, want := range map[string]string{"client": "0101", "server": "01012a"} {
-		parse([]string{"-t", target, "-d", "bin"}).run()
+	for target, want := range map[string]string{"c": "0101", "s": "01012a"} {
+		parse([]string{"-t", target, "--bin"}).run()
 		b, err := os.ReadFile(filepath.Join("Gen", target, "bin", "tbitem.bin"))
 		check(err)
 		if fmt.Sprintf("%x", b) != want {
@@ -121,7 +121,7 @@ func TestFixedOffset(t *testing.T) {
 	want := time.Date(1990, 7, 1, 0, 0, 0, 0, time.UTC).Unix()
 	for _, tz := range []string{"UTC", "America/New_York"} {
 		t.Setenv("TZ", tz)
-		parse([]string{"-d", "bin"}).run()
+		parse([]string{"--bin"}).run()
 		var buf buffer
 		for _, n := range []int64{2, 1, want, 2, 1767196800} {
 			buf.number(n, 8)
@@ -164,7 +164,7 @@ func TestBinTargetsAndUnifiedLF(t *testing.T) {
 	if strings.Contains(cs, "BeanBase") || strings.Contains(cs, "GetTypeId") {
 		t.Fatalf("unexpected BeanBase/GetTypeId in Schema.cs:\n%s", cs)
 	}
-	parse([]string{"-c", "cs", "-x", "cs.outputFile=GameConfig.cs", "outputCodeDir=Gen/custom/cs"}).run()
+	parse([]string{"-c", "cs", "--file", "GameConfig.cs", "--codeDir", "Gen/custom/cs"}).run()
 	if _, err := os.Stat("Gen/custom/cs/GameConfig.cs"); err != nil {
 		t.Fatalf("expected custom cs.outputFile GameConfig.cs: %v", err)
 	}
@@ -181,9 +181,9 @@ func TestBinTargetsAndUnifiedLF(t *testing.T) {
 func TestRemovedOptionsAndTargets(t *testing.T) {
 	fixture(t, "##var,id\n##type,int\n,1\n")
 	for _, lang := range codeTargets {
-		reject(t, "other", "-c", "cs", lang+"-json")
+		reject(t, "cli", "-c", "cs", lang+"-json")
 	}
-	reject(t, "other", "-d", "bin", "json")
+	reject(t, "cli", "--bin", "json")
 	for _, args := range [][]string{
 		{"-v"}, {"--verbose"},
 		{"-i", "dev"}, {"--includeTag", "dev"},
@@ -198,7 +198,7 @@ func TestRemovedOptionsAndTargets(t *testing.T) {
 		reject(t, "cli", args...)
 	}
 	for _, arg := range []string{
-		"json.outputDataDir=Gen/json", "json.compact=false", "compact=false", "json.fileExt=txt",
+		"--binDir", "Gen/json", "json.compact=false", "compact=false", "--ext", "txt",
 		"fileEncoding=utf8", "ts.fileEncoding=utf-16le",
 		"lineEnding=crlf", "code.lineEnding=lf",
 		"dataExporter=null", "outputSaver=null", "bin.outputSaver=null",
@@ -226,7 +226,7 @@ func TestRemovedMetaTablesAndNestedSyntax(t *testing.T) {
 	for _, bad := range []string{
 		"##var,id,title,title@en\n##type,int,string,string\n,1,a,b\n",
 		"##var,id,[gift,gift]\n##type,int,int,\n,1,1,2\n",
-		"##var,id,*items\n##type,int,list,int\n,1,1\n",
+		"##var,id,*items\n##type,int,list<int>\n,1,1\n",
 		"##column#mode=one,##type,\nid,int,1\n",
 		"##var#column,##type,\nid,int,1\n",
 		"##var#mode=one,id\n##type,int\n,1\n",
@@ -257,8 +257,8 @@ func TestRemovedMetaTablesAndNestedSyntax(t *testing.T) {
 
 func TestGlobalVerticalTable(t *testing.T) {
 	fixture(t, "##global,##type,##group,##,\nmax_level,int#range=[1..99],,等级上限,80\nsecret,string,s,密钥,abc\n")
-	parse([]string{"-t", "client", "-d", "bin"}).run()
-	b, err := os.ReadFile("Gen/client/bin/tbitem.bin")
+	parse([]string{"-t", "c", "--bin"}).run()
+	b, err := os.ReadFile("Gen/c/bin/tbitem.bin")
 	check(err)
 	if fmt.Sprintf("%x", b) != "0150" {
 		t.Fatalf("unexpected client global bin %x", b)
@@ -266,7 +266,7 @@ func TestGlobalVerticalTable(t *testing.T) {
 }
 
 func TestVec2AndVec3(t *testing.T) {
-	fixture(t, "##var,id,pos,offset,opt,path,tag\n##type,int,vec2,vec3,vec2?,list<vec2>,string#set=A|B\n,1,1.5:2.5,1:-2.5:3,,0:0|3:4,A\n,2,,0:0:0,5:6,,B\n")
+	fixture(t, "##var,id,pos,offset,opt,path,tag\n##type,int,vec2,vec3,vec2?,list<vec2>,string#set=A|B\n,1,1.5;2.5,1;-2.5;3,,0;0|3;4,A\n,2,,0;0;0,5;6,,B\n")
 	got := string(encode(parse([]string{"get", "Item", "1"}).run()))
 	wantJSON := `[{"id":1,"pos":{"x":1.5,"y":2.5},"offset":{"x":1,"y":-2.5,"z":3},"path":[{"x":0,"y":0},{"x":3,"y":4}],"tag":"A"}]`
 	if got != wantJSON {
@@ -307,7 +307,7 @@ func TestVec2AndVec3(t *testing.T) {
 	}
 
 	// Unity C# mode uses UnityEngine.Vector2/3.
-	parse([]string{"-c", "cs", "-x", "cs.vector=unity", "outputCodeDir=Gen/unity/cs"}).run()
+	parse([]string{"-c", "cs", "--unity", "--codeDir", "Gen/unity/cs"}).run()
 	csUnity, err := os.ReadFile("Gen/unity/cs/Schema.cs")
 	check(err)
 	if !strings.Contains(string(csUnity), "global::UnityEngine.Vector2 pos;") ||
@@ -339,8 +339,8 @@ func TestVec2AndVec3(t *testing.T) {
 	for _, bad := range []string{
 		"##var,id,pos\n##type,int,vec2\n,1,1\n",
 		"##var,id,pos\n##type,int,vec2\n,1,1:2:3\n",
-		"##var,id,pos\n##type,int,vec2\n,1,NaN:0\n",
-		"##var,id,pos\n##type,int,vec2!\n,1,0:0\n",
+		"##var,id,pos\n##type,int,vec2\n,1,NaN;0\n",
+		"##var,id,pos\n##type,int,vec2!\n,1,0;0\n",
 		"##var,pos,id\n##type,vec2,int\n,1:2,1\n",
 	} {
 		fixture(t, bad)
@@ -365,10 +365,10 @@ func TestBuiltinTypeCollisions(t *testing.T) {
 
 func TestRefsValidationAndNoCodeRefGeneration(t *testing.T) {
 	fixture(t, "##var,id\n##type,int\n,1\n")
-	check(os.WriteFile("Data/Word-v2.csv", []byte("##var,key,val\n##type,string,string\n,hi,hello\n"), 0644))
-	check(os.WriteFile("Data/#User.csv", []byte("##var,id,item,word\n##type,int,int?#ref=TbItem,string?#ref=TbWord\n,1,null,null\n,2,1,hi\n"), 0644))
+	check(os.WriteFile("Data/Word.csv", []byte("##var,key,val\n##type,string,string\n,hi,hello\n"), 0644))
+	check(os.WriteFile("Data/User.csv", []byte("##var,id,item,word\n##type,int,ref<Item>?,ref<Word>?\n,1,null,null\n,2,1,hi\n"), 0644))
 	check(os.WriteFile("Data/Score.csv", []byte("##list#index=uid+stage,uid,stage,pts\n##type,int,int,int\n,1,2,100\n"), 0644))
-	check(os.WriteFile("Data/Global.csv", []byte("##global,##type,\nlimit,int,5\nitem,int#ref=TbItem,1\n"), 0644))
+	check(os.WriteFile("Data/Global.csv", []byte("##global,##type,\nlimit,int,5\nitem,ref<Item>,1\n"), 0644))
 	parse([]string{"-c", "cs", "ts", "js", "gd"}).run()
 
 	schemaCS, err := os.ReadFile("Gen/all/cs/Schema.cs")
@@ -378,7 +378,7 @@ func TestRefsValidationAndNoCodeRefGeneration(t *testing.T) {
 		t.Fatalf("unexpected _Ref or ResolveRef in C#:\n%s", cs)
 	}
 	if !strings.Contains(cs, "public partial class TbWord") {
-		t.Fatalf("expected #Word-v2.csv to map to TbWord:\n%s", cs)
+		t.Fatalf("expected #Word.csv to map to TbWord:\n%s", cs)
 	}
 	schemaTS, err := os.ReadFile("Gen/all/ts/schema.ts")
 	check(err)
@@ -401,15 +401,15 @@ func TestRefsValidationAndNoCodeRefGeneration(t *testing.T) {
 	}
 	// #ref validation and refs query remain active.
 	refs := string(encode(parse([]string{"refs", "Item", "1"}).run()))
-	if !strings.Contains(refs, `"TbUser"`) || !strings.Contains(refs, `"TbGlobal"`) {
-		t.Fatalf("expected refs query to include TbUser and TbGlobal, got %s", refs)
+	if !strings.Contains(refs, `"User"`) || !strings.Contains(refs, `"Global"`) {
+		t.Fatalf("expected refs query to include User and Global, got %s", refs)
 	}
 }
 
 func TestManifestInUserCacheAndSelfHeal(t *testing.T) {
 	fixture(t, "##var,id\n##type,int\n,1\n")
 	check(os.WriteFile("Data/Shop.csv", []byte("##var,id\n##type,int\n,10\n"), 0644))
-	first := parse([]string{"-d", "bin"}).run().(M)
+	first := parse([]string{"--bin"}).run().(M)
 	if first["created"] != 2 {
 		t.Fatalf("expected 2 created, got %v", first)
 	}
@@ -422,24 +422,22 @@ func TestManifestInUserCacheAndSelfHeal(t *testing.T) {
 	if _, err := os.Stat(mpath); err != nil {
 		t.Fatalf("expected manifest in user cache: %v", err)
 	}
-	second := parse([]string{"-d", "bin"}).run().(M)
+	second := parse([]string{"--bin"}).run().(M)
 	if second["reused"] != 2 || second["updated"] != 0 {
 		t.Fatalf("expected full reuse, got %v", second)
 	}
 	check(os.WriteFile("Data/Item.csv", []byte("##var,id\n##type,int\n,2\n"), 0644))
-	third := parse([]string{"-d", "bin"}).run().(M)
+	third := parse([]string{"--bin"}).run().(M)
 	if third["reused"] != 1 || third["updated"] != 1 {
 		t.Fatalf("expected 1 reused and 1 updated, got %v", third)
 	}
-	// Corrupted cache manifest should self-heal gracefully.
+	// A corrupted manifest cannot prove ownership.
 	check(os.WriteFile(mpath, []byte("{corrupt"), 0644))
-	healed := parse([]string{"-d", "bin"}).run().(M)
-	if healed["unchanged"] != 2 {
-		t.Fatalf("expected self-heal unchanged=2, got %v", healed)
-	}
+	reject(t, "output", "--bin")
+	check(os.Remove(mpath))
 	// Switching target on the same custom output dir should also self-heal.
-	parse([]string{"-c", "ts", "-x", "outputCodeDir=shared"}).run()
-	parse([]string{"-c", "js", "-x", "outputCodeDir=shared"}).run()
+	parse([]string{"-c", "ts", "--codeOnly", "--codeDir", "shared"}).run()
+	parse([]string{"-c", "js", "--codeOnly", "--codeDir", "shared"}).run()
 	if _, err := os.Stat("shared/schema.js"); err != nil {
 		t.Fatalf("expected schema.js after switching target: %v", err)
 	}
@@ -453,10 +451,7 @@ func TestCrossMachineOverwrite(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", otherCache)
 	t.Setenv("HOME", otherCache)
 	check(os.WriteFile("Data/Item.csv", []byte("##var,id,name\n##type,int,string\n,2,hi\n"), 0644))
-	res := parse([]string{"-c", "cs", "ts", "js", "gd"}).run().(M)
-	if res["updated"].(int) == 0 {
-		t.Fatalf("expected updates across machines, got %v", res)
-	}
+	reject(t, "output", "-c", "cs", "ts", "js", "gd")
 	check(os.WriteFile("Gen/all/cs/Schema.cs", []byte("// handwritten\n"), 0644))
 	reject(t, "output", "-c", "cs")
 }

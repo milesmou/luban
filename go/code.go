@@ -43,7 +43,7 @@ func camel(s string) string {
 	return strings.ToLower(v[:1]) + v[1:]
 }
 func (g *generator) fieldName(s string) string {
-	style := g.opt.val("fieldNaming", "original")
+	style := g.opt.val("naming", "original")
 	if style == "language" {
 		switch g.lang {
 		case "cs":

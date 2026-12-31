@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/csv"
 	"io"
 	"os"
@@ -49,12 +50,8 @@ func csvHeader(path string) ([]byte, bool) {
 		}
 	}
 }
-func csvRows(path, file string, headersOnly bool) ([][]string, bool) {
-	var data []byte
-	var deferred bool
-	if headersOnly {
-		data, deferred = csvHeader(path)
-	}
+func csvRows(path, file string) ([][]string, bool) {
+	data, deferred := csvHeader(path)
 	if data == nil && !deferred {
 		var e error
 		data, e = os.ReadFile(path)
@@ -64,9 +61,10 @@ func csvRows(path, file string, headersOnly bool) ([][]string, bool) {
 }
 
 // Both the raw Excel audit and the typed reader use physical CSV positions.
-func walkCSV(in io.Reader, visit func(*csv.Reader, []string, int) bool) (*csv.ParseError, int) {
+func walkCSV(in io.Reader, reuse bool, visit func(*csv.Reader, []string, int) bool) (*csv.ParseError, int) {
 	r := csv.NewReader(in)
 	r.FieldsPerRecord = -1
+	r.ReuseRecord = reuse
 	for {
 		row, err := r.Read()
 		if err == io.EOF {
@@ -84,36 +82,62 @@ func walkCSV(in io.Reader, visit func(*csv.Reader, []string, int) bool) (*csv.Pa
 }
 
 func decodeCSV(data []byte, file string, out *csvFormatter) [][]string {
-	if !utf8.Valid(data) {
-		panic(M{"category": "data", "code": "error.data.encoding", "file": file, "message": "Invalid UTF-8: " + file, "expected": "UTF-8"})
-	}
-	input := strings.TrimPrefix(string(data), "\ufeff")
-	lines := strings.Split(input, "\n")
 	var rows [][]string
-	bad, column := walkCSV(strings.NewReader(input), func(r *csv.Reader, row []string, line int) bool {
+	readCSV(bytes.NewReader(data), file, out, func(r int, row []string) {
+		for len(rows) < r {
+			rows = append(rows, nil)
+		}
+		rows = append(rows, slices.Clone(row))
+	})
+	return rows
+}
+
+// Keep only the reader's lookahead and current record. FieldPos uses byte
+// columns on physical lines, including quoted multiline cells.
+func readCSV(input io.Reader, file string, out *csvFormatter, visit func(int, []string)) {
+	in := bufio.NewReader(input)
+	if head, _ := in.Peek(3); string(head) == "\ufeff" {
+		_, err := in.Discard(3)
+		check(err)
+	}
+	var raw bytes.Buffer
+	var offset int64
+	physical := 1
+	bad, column := walkCSV(io.TeeReader(in, &raw), true, func(r *csv.Reader, row []string, line int) bool {
+		n := r.InputOffset()
+		record := raw.Next(int(n - offset))
+		offset = n
+		if !utf8.Valid(record) {
+			panic(M{"category": "data", "code": "error.data.encoding", "file": file, "row": line, "message": "Invalid UTF-8", "expected": "UTF-8"})
+		}
 		if out != nil {
 			out.begin(line)
 		}
-		for i, raw := range row {
+		for i, v := range row {
+			trimmed := strings.TrimSpace(v)
+			if out == nil && len(v) == len(trimmed) {
+				continue
+			}
 			l, col := r.FieldPos(i)
-			quoted := col <= len(lines[l-1]) && lines[l-1][col-1] == '"'
+			for physical < l {
+				record = record[bytes.IndexByte(record, '\n')+1:]
+				physical++
+			}
+			quoted := col <= len(record) && record[col-1] == '"'
 			if out != nil {
-				out.cell(i, raw, quoted, len(row) == 1)
+				out.cell(i, v, quoted, len(row) == 1)
 			}
 			if !quoted {
-				row[i] = strings.TrimSpace(raw)
+				row[i] = trimmed
 			}
 		}
-		for len(rows) < line-1 {
-			rows = append(rows, nil)
-		}
-		rows = append(rows, row)
+		physical += bytes.Count(record, []byte{'\n'})
+		visit(line-1, row)
 		return true
 	})
 	if bad != nil {
 		panic(M{"category": "data", "code": "error.data.invalid_csv", "file": file, "row": bad.Line, "column": column, "byteColumn": bad.Column, "message": bad.Error(), "expected": "comma-separated CSV with escaped double quotes"})
 	}
-	return rows
 }
 
 func excelRows(ob *openBook, name string, headersOnly bool) ([][]string, bool) {
@@ -151,21 +175,46 @@ func excelRows(ob *openBook, name string, headersOnly bool) ([][]string, bool) {
 	return rows, deferred
 }
 
-func (s *sheet) loadRows(books map[string]*openBook) {
+func (s *sheet) records(books map[string]*openBook, visit func(int, []string)) {
+	if s.deferred && s.name == "" {
+		file, err := os.Open(s.abs)
+		check(err)
+		defer file.Close()
+		seen := 0
+		readCSV(file, s.file, nil, func(r int, row []string) {
+			if r < s.start {
+				if !slices.Equal(s.rows[r], row) {
+					schemaErr("CSV header changed: %s", s.file)
+				}
+				seen++
+				return
+			}
+			if r == s.start && strings.HasPrefix(at(row, 0), "##") {
+				schemaErr("CSV header changed: %s", s.file)
+			}
+			visit(r, row)
+		})
+		if seen != s.start {
+			schemaErr("CSV header changed: %s", s.file)
+		}
+		return
+	}
+	s.loadWorkbook(books)
+	for r := s.start; r < len(s.rows); r++ {
+		visit(r, s.rows[r])
+	}
+}
+func (s *sheet) loadWorkbook(books map[string]*openBook) {
 	if !s.deferred {
 		return
 	}
 	var rows [][]string
-	if s.name == "" {
-		rows, _ = csvRows(s.abs, s.file, false)
-	} else {
-		ob := books[s.abs]
-		if ob == nil {
-			ob = openExcel(s.abs)
-			books[s.abs] = ob
-		}
-		rows, _ = excelRows(ob, s.name, false)
+	ob := books[s.abs]
+	if ob == nil {
+		ob = openExcel(s.abs)
+		books[s.abs] = ob
 	}
+	rows, _ = excelRows(ob, s.name, false)
 	if len(rows) < s.start || !slices.EqualFunc(s.rows[:s.start], rows[:s.start], slices.Equal[[]string]) ||
 		len(rows) > s.start && strings.HasPrefix(at(rows[s.start], 0), "##") {
 		schemaErr("Header changed during query: %s", s.input())

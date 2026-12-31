@@ -58,7 +58,7 @@ func parseInterval(raw string, integer bool) *interval {
 func (d *dtype) compileValidators() {
 	for _, k := range slices.Sorted(maps.Keys(d.attrs)) {
 		switch k {
-		case "sep", "ref", "kvsep":
+		case "sep", "ref":
 		case "range", "size", "set", "regex", "not-default":
 			d.validators = append(d.validators, k)
 		default:

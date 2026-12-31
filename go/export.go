@@ -72,16 +72,11 @@ func (p *project) binary(w *buffer, d *dtype, v any) {
 }
 
 func (p *project) binData(t *table) []byte {
-	var w buffer
-	w.size(len(t.rows))
-	for _, row := range t.rows {
-		for _, f := range t.fields {
-			if p.active(f.groups) {
-				p.binary(&w, f.typ, row[f.name])
-			}
-		}
-	}
-	return w.Bytes()
+	var prefix buffer
+	prefix.size(t.count)
+	data := t.bin.Bytes()[5-prefix.Len():]
+	copy(data, prefix.Bytes())
+	return data
 }
 func (p *project) inspect() any {
 	switch p.action {
@@ -100,9 +95,6 @@ func (p *project) inspect() any {
 	case "get", "refs":
 		return p.query(t)
 	case "info", "deps":
-		if len(p.args) == 0 {
-			return p.info(t)
-		}
 		result := []M{p.info(t)}
 		for _, name := range p.args {
 			result = append(result, p.info(p.find(name)))
@@ -116,15 +108,15 @@ func (p *project) info(t *table) M {
 	fields, details := M{}, M{}
 	users := []string{}
 	for _, u := range t.sources {
-		users = append(users, u.name)
+		users = append(users, u.business)
 	}
 	slices.Sort(users)
 	if p.action == "deps" {
-		return M{"name": t.name, "dependencies": t.deps, "dependents": users}
+		return M{"name": t.business, "dependencies": t.deps, "dependents": users}
 	}
 	for _, f := range t.fields {
 		fields[f.name] = f.raw
-		m := M{}
+		m := M{"resolvedType": f.typ.resolvedType()}
 		put(m, "comment", f.comment)
 		if len(f.groups) > 0 {
 			m["groups"] = f.groups
@@ -139,7 +131,6 @@ func (p *project) info(t *table) M {
 	info["fields"] = fields
 	info["dependencies"] = t.deps
 	info["dependents"] = users
-	put(info, "comment", t.comment)
 	if len(details) > 0 {
 		info["details"] = details
 	}
@@ -152,8 +143,8 @@ func (p *project) describe() M {
 	tables := []M{}
 	for _, t := range p.visibleTables {
 		m := M{
-			"name":           short(t.name),
-			"fullName":       t.name,
+			"name":           short(t.business),
+			"fullName":       t.business,
 			"namespace":      ns(t.name),
 			"source":         t.s.source(),
 			"groups":         append([]string{}, t.groups...),
@@ -162,10 +153,9 @@ func (p *project) describe() M {
 			"index":          t.key,
 			"outputDataFile": t.out,
 		}
-		put(m, "comment", t.comment)
 		fields := []M{}
 		for _, f := range t.fields {
-			item := M{"name": f.name, "type": f.raw, "groups": append([]string{}, f.groups...)}
+			item := M{"name": f.name, "type": f.raw, "resolvedType": f.typ.resolvedType(), "groups": append([]string{}, f.groups...)}
 			put(item, "comment", f.comment)
 			fields = append(fields, item)
 		}

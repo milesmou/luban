@@ -23,18 +23,18 @@ def write(path, body):
 
 def generate():
     write("Data/Item.csv", "##var,id,price\n##type,int,int\n,1,21\n")
-    write("Data/Shop.csv", "##var,id,item\n##type,int,int#ref=TbItem\n,1,1\n")
-    write("Data/Alpha.csv", "##var,id,beta\n##type,int,int#ref=TbBeta\n,1,1\n")
-    write("Data/Beta.csv", "##var,id,alpha\n##type,int,int#ref=TbAlpha\n,1,1\n")
-    write("Data/Order.csv", "##var,id,shop\n##type,int,int#ref=TbShop\n,1,1\n")
+    write("Data/Shop.csv", "##var,id,item\n##type,int,ref<Item>\n,1,1\n")
+    write("Data/Alpha.csv", "##var,id,beta\n##type,int,ref<Beta>\n,1,1\n")
+    write("Data/Beta.csv", "##var,id,alpha\n##type,int,ref<Alpha>\n,1,1\n")
+    write("Data/Order.csv", "##var,id,shop\n##type,int,ref<Shop>\n,1,1\n")
     base = [exe, "--dataDir", "Data", "-t", "all"]
     schema = json.loads(subprocess.check_output([exe, "schema", "--dataDir", "Data", "-t", "all"], cwd=root))
     assert schema["version"] == 2 and schema["target"] == "all"
-    assert "TbItem" in {t["name"] for t in schema["tables"]}
+    assert "Item" in {t["name"] for t in schema["tables"]}
     run(*base)
     for lang in ["cs", "ts", "js", "gd"]:
-        run(*base, "-c", lang, "-d", "bin", "-x", f"outputCodeDir={lang}/gen",
-            "-x", f"outputDataDir={lang}/data")
+        run(*base, "-c", lang, "--codeDir", f"{lang}/gen",
+            "--binDir", f"{lang}/data")
 
 
 def check_defaults():
@@ -57,23 +57,23 @@ def check_defaults():
         failure = call(*args, status=1)
         assert not failure.stdout
         error = json.loads(failure.stderr)["errors"][0]
-        assert error["code"] == "error.behaviour.not_exists" and "suggestion" not in error
+        assert error["code"] == "error.cli.unknown_code_target" and "suggestion" not in error
         assert not gen.exists()
     call("-c", "ts")
     assert (gen / "all/ts/schema.ts").exists()
     assert (gen / "all/bin/tbitem.bin").read_bytes() == (root / "cs/data/tbitem.bin").read_bytes()
     stats = json.loads(call("-c", "ts").stdout)
     assert stats["reused"] == 5 and stats["unchanged"] == 6 and stats["created"] == 0
-    call("-t", "client", "-c", "cs", "js", "gd")
-    assert {p.name for p in (gen / "client").iterdir()} == {"cs", "js", "gd", "bin"}
-    assert (gen / "client/bin/tbitem.bin").read_bytes() == (root / "gd/data/tbitem.bin").read_bytes()
-    call("-t", "server", "-c", "cs", "--codeOnly", "--codeDir", "codeonly")
-    assert list((root / "codeonly").iterdir()) == [root / "codeonly/Schema.cs"] and not (gen / "server").exists()
-    call("-t", "server", "-c", "cs", "-x", "outputCodeDir=codeonly", "outputDataDir=customData")
+    call("-t", "c", "-c", "cs", "js", "gd")
+    assert {p.name for p in (gen / "c").iterdir()} == {"cs", "js", "gd", "bin"}
+    assert (gen / "c/bin/tbitem.bin").read_bytes() == (root / "gd/data/tbitem.bin").read_bytes()
+    call("-t", "s", "-c", "cs", "--codeOnly", "--codeDir", "codeonly")
+    assert list((root / "codeonly").iterdir()) == [root / "codeonly/Schema.cs"] and not (gen / "s").exists()
+    call("-t", "s", "-c", "cs", "--codeDir", "codeonly", "--binDir", "customData")
     assert (root / "customData/tbitem.bin").exists()
-    call("-t", "../outside", "-d", "bin", status=1)
+    call("-t", "../outside", "--bin", status=1)
     assert not (root / "outside").exists()
-    call("-d", "bin", "--dryRun", cwd=root / "Data")
+    call("--bin", "--dryRun", cwd=root / "Data")
     print("Defaults OK")
 
 
@@ -102,31 +102,31 @@ def check_agent():
     invoke()
     tables = json.loads(invoke("list"))
     assert len(tables) == 5
-    assert {"name": "TbItem", "file": "Item.csv", "key": "id"} in tables
-    assert json.loads(invoke("info", "Item"))["fields"]["id"] == "int"
-    deps = json.loads(invoke("info", "TbShop"))
-    assert deps["dependencies"] == ["TbItem"] and deps["dependents"] == ["TbOrder"], deps
-    assert deps["fields"]["item"] == "int#ref=TbItem"
-    assert deps == json.loads(invoke("info", "Shop"))
+    assert {"name": "Item", "file": "Item.csv", "key": "id"} in tables
+    assert json.loads(invoke("info", "Item"))[0]["fields"]["id"] == "int"
+    deps = json.loads(invoke("info", "Shop"))[0]
+    assert deps["dependencies"] == ["Item"] and deps["dependents"] == ["Order"], deps
+    assert deps["fields"]["item"] == "ref<Item>"
+    assert deps["details"]["item"]["resolvedType"] == "int"
     assert json.loads(invoke("get", "Item", "1")) == [{"id": 1, "price": 21}]
-    assert invoke("get", "TbItem") == invoke("get", "Item", "1")
+    assert invoke("get", "Item") == invoke("get", "Item", "1")
     assert not json.loads(invoke("get", "Item", "2"))
     schema = json.loads(invoke("schema"))
     assert {t["name"] for t in schema["tables"]} == {t["name"] for t in tables}
     assert "beans" not in schema and "enums" not in schema
-    item = next(t for t in schema["tables"] if t["name"] == "TbItem")
+    item = next(t for t in schema["tables"] if t["name"] == "Item")
     assert item["valueType"] == "TItem"
     assert [(f["name"], f["type"]) for f in item["fields"]] == [("id", "int"), ("price", "int")]
     for ns in ["blue", "red"]:
-        write(f"Names/{ns}/#Item.csv", "##var,id\n##type,int\n,1\n")
-    message = invoke("info", "Item", "--dataDir", "Names", status=1)["errors"][0]["message"]
-    assert "blue.TbItem" in message and "red.TbItem" in message
-    assert json.loads(invoke("info", "blue.Item", "--dataDir", "Names"))["name"] == "blue.TbItem"
-    assert json.loads(invoke("get", "red.TbItem", "1", "--dataDir", "Names")) == [{"id": 1}]
+        write(f"Names/{ns}/Item.csv", "##var,id\n##type,int\n,1\n")
+    message = invoke("info", "Item", "--dataDir", "Names", status=1)["errors"][0]["candidates"]
+    assert "blue.Item" in message and "red.Item" in message
+    assert json.loads(invoke("info", "blue.Item", "--dataDir", "Names"))[0]["name"] == "blue.Item"
+    assert json.loads(invoke("get", "red.Item", "1", "--dataDir", "Names")) == [{"id": 1}]
     assert invoke("--dataDir", "Names", "-c", "cs", status=1)["errors"][0]["code"] == "error.def.table.duplicate_name"
     for arg in ["--invalid", "--describe", "get", "info"]:
         assert invoke(arg, status=1)["errors"][0]["category"] == "cli"
-    args = ["-d", "bin", "-x", "outputDataDir=out"]
+    args = ["--bin", "--binDir", "out"]
     invoke(*args, "--dryRun")
     assert not (root / "out").exists()
     write("out/manual.cs", "keep")
@@ -146,41 +146,42 @@ def check_agent():
     assert (folder / "tbitem.bin").read_bytes() != (root / "cs/data/tbitem.bin").read_bytes()
     item.write_bytes(original)
     run(exe, "--dataDir", "Data")
-    # External updates to generated bin files (e.g. from Git) can be overwritten cleanly.
+    # Never overwrite edited files, even in a dedicated Bin directory.
+    saved = (folder / "tbitem.bin").read_bytes()
     write("out/tbitem.bin", "from-teammate")
-    overwritten = json.loads(invoke(*args))
-    assert overwritten["updated"] == 1 and overwritten["reused"] == 4
-    assert (folder / "tbitem.bin").read_bytes() == (root / "cs/data/tbitem.bin").read_bytes()
+    invoke(*args, status=1)
+    assert (folder / "tbitem.bin").read_bytes() == b"from-teammate"
+    (folder / "tbitem.bin").write_bytes(saved)
+    invoke(*args)
     # Keep obsolete outputs when cleanUpOutputDir=false is specified.
-    invoke(*args, "-x", "bin.fileExt=dat", "-x", "bin.cleanUpOutputDir=false")
+    invoke(*args, "--ext", "dat", "--noClean")
     assert (folder / "tbshop.bin").exists() and (folder / "tbshop.dat").exists()
-    preview = json.loads(invoke(*args, "-x", "bin.fileExt=dat", "--dryRun"))
+    preview = json.loads(invoke(*args, "--ext", "dat", "--dryRun"))
     assert preview["deleted"] == 5
-    invoke(*args, "-x", "bin.fileExt=dat")
+    invoke(*args, "--ext", "dat")
     assert not (folder / "tbshop.bin").exists()
     assert not (folder / "tbitem.bin").exists()
     assert (folder / "manual.cs").read_text() == "keep"
-    invoke("-d", "bin", "json", "-x", "outputDataDir=shared", status=1)
+    invoke("--bin", "json", "--binDir", "shared", status=1)
     assert not (root / "shared").exists()
-    invoke("-d", "bin", "-x", "outputDataDir=Data", status=1)
-    write("StringKey/#Words.csv", "##var,key,value\n##type,string,string\n,abc,hello\n")
-    result = subprocess.run([exe, "get", "TbWords", "abc", "--dataDir", "StringKey"],
+    invoke("--bin", "--binDir", "Data", status=1)
+    write("StringKey/Words.csv", "##var,key,value\n##type,string,string\n,abc,hello\n")
+    result = subprocess.run([exe, "get", "Words", "abc", "--dataDir", "StringKey"],
                             cwd=root, capture_output=True, check=True)
     assert json.loads(result.stdout)[0]["value"] == "hello"
-    write("Escape/#Escape.csv", "##var#output=../escape,id\n##type,int\n,1\n")
-    result = subprocess.run([exe, "--dataDir", "Escape", "-t", "all", "-d", "bin",
-                             "-x", "outputDataDir=unsafe"], cwd=root, capture_output=True)
+    write("Escape/Escape.csv", "##var#output=../escape,id\n##type,int\n,1\n")
+    result = subprocess.run([exe, "--dataDir", "Escape", "-t", "all", "--bin",
+                             "--binDir", "unsafe"], cwd=root, capture_output=True)
     assert result.returncode == 1 and json.loads(result.stderr)["errors"][0]["code"] == "error.schema.invalid_header_attr" and not (root / "escape.bin").exists()
     # Exercise all registered code targets together with isolated output directories.
     targets = ["cs", "ts", "js", "gd"]
     for removed in ["cs-json", "ts-json", "js-json", "gd-json", "schema-json", "cs-simple-json", "cs-newtonsoft-json", "cs-editor-json"]:
         assert removed.encode() not in help_text
-        report = invoke("-c", removed, "-d", "bin", "-x", "outputCodeDir=obsolete/code",
-                        "outputDataDir=obsolete/data", status=1)
+        report = invoke("-c", removed, "--codeDir", "obsolete/code",
+                        "--binDir", "obsolete/data", status=1)
         assert removed in json.dumps(report["errors"]), report
         assert not (root / "obsolete").exists()
-    options = [f"{name}.outputCodeDir=multi/{name}" for name in targets]
-    invoke("-c", *targets, "-x", *options, "bin.outputDataDir=multi/bin")
+    invoke("-c", *targets, "--out", "multi")
     for target in [*targets, "bin"]:
         assert not (root / "multi" / target / ".luban-manifest.json").exists()
         assert any((root / "multi" / target).iterdir())
@@ -192,12 +193,12 @@ def check_data_formats():
     default_bin = (root / "cs/data/tbitem.bin").read_bytes()
     for target in ("ts", "js", "gd"):
         assert (root / target / "data/tbitem.bin").read_bytes() == default_bin
-    for suffix in ("bytes", ".bytes", "dat"):
-        run(*base, "-d", "bin", "-x", f"bin.fileExt={suffix}", "-x", "outputDataDir=custom")
+    for suffix in ("bytes", "dat"):
+        run(*base, "--bin", "--ext", f"{suffix}", "--binDir", "custom")
         output = root / "custom" / ("tbitem." + suffix.lstrip("."))
         assert output.read_bytes() == default_bin
     for target in ("json", "bin-offset", "json2", "json-convert"):
-        result = subprocess.run([*base, "-d", target, "-x", "outputDataDir=removed"], cwd=root, capture_output=True)
+        result = subprocess.run([*base, "--bin", target, "--binDir", "removed"], cwd=root, capture_output=True)
         assert result.returncode == 1 and target in result.stderr.decode("utf-8"), result
 
 
@@ -208,12 +209,12 @@ def check_diagnostics():
     report = json.loads(result.stderr)
     err = report["errors"][0]
     assert err["file"] and err["fieldPath"] and (err["row"], err["column"], err["field"], err["value"]) == (3, 3, "price", "100"), report
-    result = subprocess.run([exe, "--dataDir", "Invalid", "-d", "bin", "-x", "outputDataDir=bad"],
+    result = subprocess.run([exe, "--dataDir", "Invalid", "--bin", "--binDir", "bad"],
                             cwd=root, capture_output=True)
     assert result.returncode == 1 and not (root / "bad").exists()
     assert report["ok"] is False and report["errors"][0]["category"] == "validation", report
-    for args in [[], ["-c", "cs"], ["-d", "bin"], ["get", "TbInvalid"],
-                 ["-c", "cs", "-x", "outputCodeDir=codeonly"]]:
+    for args in [[], ["-c", "cs"], ["--bin"], ["get", "Invalid"],
+                 ["-c", "cs", "--codeDir", "codeonly"]]:
         result = subprocess.run([exe, *args], cwd=root / "Invalid", capture_output=True)
         assert result.returncode == 1 and not (root / "Invalid/Gen").exists(), result
         assert json.loads(result.stderr)["errors"][0]["category"] == "validation"
@@ -222,7 +223,7 @@ def check_diagnostics():
         result = subprocess.run([exe, *args], cwd=root / "Invalid", capture_output=True, check=True)
         assert not result.stderr and json.loads(result.stdout)
     schema = json.loads(subprocess.check_output([exe, "schema", "--dataDir", "Invalid"], cwd=root))
-    assert any(t["name"] == "TbInvalid" for t in schema["tables"])
+    assert any(t["name"] == "Invalid" for t in schema["tables"])
 
 
 def check_positions():
@@ -231,22 +232,22 @@ def check_positions():
         assert result.returncode == 1 and not result.stdout, result
         return json.loads(result.stderr)["errors"][0]
 
-    write("Groups/#Item.csv", "##var,id\n##type,int\n,1\n")
-    write("Groups/#Shop.csv", "##var#group=s,id,item_id\n##type,int,int#ref=TbItem\n##,ID,Item\n,1,9999\n")
-    err = error("Groups", "-t", "client", "-c", "cs", "-x", "outputCodeDir=blocked")
+    write("Groups/Item.csv", "##var,id\n##type,int\n,1\n")
+    write("Groups/Shop.csv", "##var#group=s,id,item_id\n##type,int,ref<Item>\n##,ID,Item\n,1,9999\n")
+    err = error("Groups", "-t", "c", "-c", "cs", "--codeDir", "blocked")
     assert not (root / "blocked").exists()
-    assert (err["row"], err["column"], err["field"], err["target"], err["value"]) == (4, 3, "item_id", "TbItem", "9999"), err
-    write("Duplicate/#Item.csv", "##var,id\n##type,int\n,1\n,1\n")
+    assert (err["row"], err["column"], err["field"], err["target"], err["value"]) == (4, 3, "item_id", "Item", "9999"), err
+    write("Duplicate/Item.csv", "##var,id\n##type,int\n,1\n,1\n")
     err = error("Duplicate")
     assert err["code"] == "error.data.duplicate_key" and (err["row"], err["column"]) == (4, 2), err
-    write("Parse/#Item.csv", "##var,id\n##type,int\n,abc\n")
+    write("Parse/Item.csv", "##var,id\n##type,int\n,abc\n")
     err = error("Parse")
     assert (err["row"], err["column"], err["field"], err["value"]) == (3, 2, "id", "abc"), err
     write("Vertical/Global.csv", "##global,##type,##,\nsize,int#range=[1..5],value,9\n")
     err = error("Vertical")
     assert (err["row"], err["column"]) == (2, 4), err
     write("Refs/Item.csv", "##var,id\n##type,int\n,1\n")
-    write("Refs/Shop.csv", "##var,id,refs\n##type,int,list<int#ref=TbItem>\n,1,1|3\n")
+    write("Refs/Shop.csv", "##var,id,refs\n##type,int,list<ref<Item>>\n,1,1|3\n")
     err = error("Refs")
     assert err["fieldPath"].endswith(".refs[1]") and err["column"] == 3, err
     from openpyxl import Workbook
@@ -292,8 +293,7 @@ byte[] ReadBytes(string file) {
 }
 var eager = new Tables(ReadBytes);
 Check(reads == 5 && eager.TbItem[eager.TbShop[eager.TbOrder[1].shop].item].price == 21);
-var viaBuf = new Tables(f => new ByteBuf(File.ReadAllBytes($"cs/data/{f}.bin")));
-Check(viaBuf.TbItem[1].price == 21);
+Check(typeof(Tables).GetConstructors().Length == 1);
 reads = 0;
 var t = new Tables(ReadBytes, lazy: true);
 Check(reads == 0 && !t.IsLoaded("TbOrder"));
@@ -331,12 +331,12 @@ def scripts():
         num = v if -2**31 <= v < 2**31 else -1
         title = "Aé中文🌙" * 20 if i else ""
         rows.append(f",{i+1},{num},{v},true,-1.25,3.125,{title},1|128|-2")
-    write("Reader/#Probe.csv", "\n".join(rows) + "\n")
-    write("Reader/#Score.csv", "##list#index=uid+stage,uid,stage,points\n"
+    write("Reader/Probe.csv", "\n".join(rows) + "\n")
+    write("Reader/Score.csv", "##list#index=uid+stage,uid,stage,points\n"
                                "##type,int,int,int\n,1,2,200\n")
     base = [exe, "--dataDir", "Reader", "-t", "all"]
     run(*base)
-    run(*base, "-c", "cs", "-x", "outputCodeDir=cs/probe", "outputDataDir=cs/probeData")
+    run(*base, "-c", "cs", "--codeDir", "cs/probe", "--binDir", "cs/probeData")
     write("cs/Probe.csproj", """<Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup>
   <TargetFramework>net10.0</TargetFramework>
@@ -368,10 +368,10 @@ for (int i = 0; i < values.Length; i++) {{
 Console.WriteLine("C# ByteBuf OK");
 """)
     run("dotnet", "run", "--project", "cs/Probe.csproj")
-    run(*base, "-c", "gd", "-x", "outputCodeDir=gd/probe", "outputDataDir=gd/probeData")
+    run(*base, "-c", "gd", "--codeDir", "gd/probe", "--binDir", "gd/probeData")
     for lang in ("ts", "js"):
-        run(*base, "-c", lang, "-d", "bin", "-x", f"outputCodeDir={lang}/probe",
-            "-x", f"outputDataDir={lang}/probeData")
+        run(*base, "-c", lang, "--codeDir", f"{lang}/probe",
+            "--binDir", f"{lang}/probeData")
     write("ts/readonly.ts", """
 import { TbItem } from "./gen/schema"
 import { TbScore } from "./probe/schema"
@@ -399,15 +399,15 @@ for (const lang of ['js', 'ts']) {
     const raw = fs.readFileSync(lang + '/probeData/tbprobe.bin');
     const storage = new Uint8Array(raw.length + 10);
     storage.set(raw, 3);
-    const input = new probe.ByteBuf(storage.subarray(3, 3 + raw.length));
+    const input = storage.subarray(3, 3 + raw.length);
     const tables = new probe.Tables(file => file === 'tbprobe'
-        ? input : new probe.ByteBuf(fs.readFileSync(lang + '/probeData/' + file + '.bin')));
+        ? input : fs.readFileSync(lang + '/probeData/' + file + '.bin'));
     const table = tables.TbProbe;
     assert.equal(tables.TbScore.get(1, 2).points, 200);
     if (lang === 'ts') {
         assert.throws(() => tables.TbScore.getDataList().pop(), TypeError);
     }
-    assert.equal(input.size, 0);
+    assert.equal(input.byteLength, raw.length);
     for (const [i, v] of values.entries()) {
         const row = table.get(i + 1);
         assert.equal(row.num, v >= -(2**31) && v < 2**31 ? v : -1);

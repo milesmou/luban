@@ -142,22 +142,22 @@ func TestFieldParsingAndValidation(t *testing.T) {
 		{"vec2#sep=;", "1:2", "", "error.data.parse_failed"},
 		{"map<int:int>", "1=2|3=4", `[{"id":1,"value":[[1,2],[3,4]]}]`, ""},
 		{"map<string:string>", "url=https://a.b?k=v", `[{"id":1,"value":[["url","https://a.b?k=v"]]}]`, ""},
-		{"map<string:string>", "url:https://a.b?k=v", `[{"id":1,"value":[["url","https://a.b?k=v"]]}]`, ""},
+		{"map<string:string>", "url:https://a.b?k=v", `[{"id":1,"value":[["url:https://a.b?k","v"]]}]`, ""},
 		{"map<string:vec2>", "home=1;2", `[{"id":1,"value":[["home",{"x":1,"y":2}]]}]`, ""},
-		{"list<vec2>#sep=;", "1:2;3:4", `[{"id":1,"value":[{"x":1,"y":2},{"x":3,"y":4}]}]`, ""},
+		{"list<vec2#sep=:>#sep=;", "1:2;3:4", `[{"id":1,"value":[{"x":1,"y":2},{"x":3,"y":4}]}]`, ""},
 		{"map<int:int>#sep==", "1=2", "", "error.schema.separator_conflict"},
-		{"int#ref=Test", "1", `[{"id":1,"value":1}]`, ""},
-		{"int#ref=Test?", "0", `[{"id":1,"value":0}]`, ""},
+		{"ref<Test>", "1", `[{"id":1,"value":1}]`, ""},
+		{"ref<Test>?", "0", "", "error.validator.ref.not_found"},
 		{"list<int>", "1|2", `[{"id":1,"value":[1,2]}]`, ""},
 		{"list<int>", "1,2", "", "error.data.parse_failed"},
 		{"list<int>#sep=:", "1:2", `[{"id":1,"value":[1,2]}]`, ""},
-		{"list<int>", "1||2", `[{"id":1,"value":[1,2]}]`, ""},
-		{"list<int>", "1|2|", `[{"id":1,"value":[1,2]}]`, ""},
+		{"list<int>", "1||2", "", "error.data.empty_element"},
+		{"list<int>", "1|2|", "", "error.data.empty_element"},
 		{"list<int>#size=3", "1|2", "", "error.validator.size.mismatch"},
 		{"list<int>#size=[1..3]", "1|2", `[{"id":1,"value":[1,2]}]`, ""},
-		{"map<int:string>", "1:x|1:y", "", "error.data.parse_failed"},
-		{"map<int:string>", "1:x|2:z", `[{"id":1,"value":[[1,"x"],[2,"z"]]}]`, ""},
-		{"map<string:string>", "url:https://a.b", `[{"id":1,"value":[["url","https://a.b"]]}]`, ""},
+		{"map<int:string>", "1=x|1=y", "", "error.data.parse_failed"},
+		{"map<int:string>", "1=x|2=z", `[{"id":1,"value":[[1,"x"],[2,"z"]]}]`, ""},
+		{"map<string:string>", "url=https://a.b", `[{"id":1,"value":[["url","https://a.b"]]}]`, ""},
 		{"map<int:string>", "1", "", "error.data.map"},
 		{"set<int>", "1|1", "", "error.data.parse_failed"},
 		{"set<int>", "1|2", `[{"id":1,"value":[1,2]}]`, ""},
@@ -166,17 +166,17 @@ func TestFieldParsingAndValidation(t *testing.T) {
 		{"array<int>", "1|2", "", "error.def.field.invalid_type"},
 		{"list<list<int>>", "1|2", "", "error.schema.separator_conflict"},
 		{"map<string:list<int>>", "a:1|2", "", "error.schema.separator_conflict"},
-		{"list<map<string:int>#sep=:>", "a:1", "", "error.schema.separator_conflict"},
+		{"list<map<string:int>#sep=|>", "a:1", "", "error.schema.separator_conflict"},
 		{"int#size=1", "1", "", "error.validator.size.unsupported_type"},
 		{"string#size=1", "a", "", "error.validator.size.unsupported_type"},
 
 		// #ref
-		{"int#ref=TbTest", "1", `[{"id":1,"value":1}]`, ""},
-		{"int#ref=TbTest", "2", "", "error.validator.ref.not_found"},
-		{"int#ref=TbTest?", "0", `[{"id":1,"value":0}]`, ""},
-		{"int#ref=TbMissing", "1", "", "error.validator.ref.missing"},
-		{"int#ref=TbTest,TbTest", "1", "", "error.validator.ref.invalid"},
-		{"string#ref=TbTest", "1", "", "error.validator.ref.type_mismatch_map_key"},
+		{"ref<Test>", "1", `[{"id":1,"value":1}]`, ""},
+		{"ref<Test>", "2", "", "error.validator.ref.not_found"},
+		{"ref<Test>?", "", `[{"id":1}]`, ""},
+		{"ref<Missing>", "1", "", "error.validator.ref.missing"},
+		{"ref<Test,TbTest>", "1", "", "error.validator.ref.invalid"},
+		{"ref<Test:string>", "1", "", "error.validator.ref.type_mismatch_map_key"},
 
 		// Unknown validator / type
 		{"string#foo=1", "a", "", "error.validator.unknown"},
@@ -206,13 +206,13 @@ func TestFieldParsingAndValidation(t *testing.T) {
 }
 
 func TestNestedContainersAndBinary(t *testing.T) {
-	fixture(t, "##var,id,grid,groups,pairs\n##type,int,list<list<int>#sep=:>,map<string:list<int>#sep=;>,list<map<string:int>#sep=;>\n,1,1:2|3:4,a:1;2|b:3;4,a:1;b:2|c:3\n")
+	fixture(t, "##var,id,grid,groups,pairs\n##type,int,list<list<int>#sep=:>,map<string:list<int>#sep=;>,list<map<string:int>#sep=;>\n,1,1:2|3:4,a=1;2|b=3;4,a=1;b=2|c=3\n")
 	got, _, code := runCode(t, "get", "Item")
 	want := `[{"id":1,"grid":[[1,2],[3,4]],"groups":[["a",[1,2]],["b",[3,4]]],"pairs":[[["a",1],["b",2]],[["c",3]]]}]`
 	if code != "" || got != want {
 		t.Fatalf("want %s, got code=%q json=%s", want, code, got)
 	}
-	parse([]string{"-d", "bin"}).run()
+	parse([]string{"--bin"}).run()
 	b, err := os.ReadFile("Gen/all/bin/tbitem.bin")
 	check(err)
 	if len(b) == 0 {
@@ -222,13 +222,13 @@ func TestNestedContainersAndBinary(t *testing.T) {
 
 func TestGroupVisibilityAndRef(t *testing.T) {
 	fixture(t, "##var#group=s,id\n##type,int\n,1\n")
-	check(os.WriteFile("Data/User.csv", []byte("##var,id,target\n##type,int,int#ref=TbItem\n##group,,s\n,1,1\n"), 0644))
-	got, _, code := runCode(t, "info", "User", "-t", "client")
-	if code != "" || !strings.Contains(got, `"TbUser"`) {
+	check(os.WriteFile("Data/User.csv", []byte("##var,id,target\n##type,int,ref<Item>\n##group,,s\n,1,1\n"), 0644))
+	got, _, code := runCode(t, "info", "User", "-t", "c")
+	if code != "" || !strings.Contains(got, `"User"`) {
 		t.Fatalf("expected server-only field ref to pass client check, got code=%q json=%s", code, got)
 	}
-	check(os.WriteFile("Data/User.csv", []byte("##var,id,target\n##type,int,int#ref=TbItem\n##group,,\n,1,1\n"), 0644))
-	_, _, code = runCode(t, "info", "User", "-t", "client")
+	check(os.WriteFile("Data/User.csv", []byte("##var,id,target\n##type,int,ref<Item>\n##group,,\n,1,1\n"), 0644))
+	_, _, code = runCode(t, "info", "User", "-t", "c")
 	if code != "error.validator.ref.not_exported" {
 		t.Fatalf("expected error.validator.ref.not_exported, got %q", code)
 	}
@@ -236,19 +236,19 @@ func TestGroupVisibilityAndRef(t *testing.T) {
 
 func TestSingletonMapRefRejectedAndListIndexRefAllowed(t *testing.T) {
 	fixture(t, "##global,##type,\ncodes,map<int:string>,1:a\n")
-	check(os.WriteFile("Data/User.csv", []byte("##var,id,code\n##type,int,int#ref=codes@TbItem\n,1,1\n"), 0644))
+	check(os.WriteFile("Data/User.csv", []byte("##var,id,code\n##type,int,ref<codes@Item>\n,1,1\n"), 0644))
 	_, _, code := runCode(t, "get", "User")
 	if code != "error.validator.ref.singleton_unsupported" {
 		t.Fatalf("expected error.validator.ref.singleton_unsupported, got %q", code)
 	}
 
 	fixture(t, "##list#index=code,id,code\n##type,int,string\n,1,east\n")
-	check(os.WriteFile("Data/User.csv", []byte("##var,id,zone\n##type,int,string#ref=code@TbItem\n,1,east\n"), 0644))
+	check(os.WriteFile("Data/User.csv", []byte("##var,id,zone\n##type,int,ref<code@Item>\n,1,east\n"), 0644))
 	got, _, code := runCode(t, "get", "User")
 	if code != "" || got != `[{"id":1,"zone":"east"}]` {
 		t.Fatalf("expected list index ref to succeed, got code=%q json=%s", code, got)
 	}
-	check(os.WriteFile("Data/User.csv", []byte("##var,id,zone\n##type,int,string#ref=code@TbItem\n,1,west\n"), 0644))
+	check(os.WriteFile("Data/User.csv", []byte("##var,id,zone\n##type,int,ref<code@Item>\n,1,west\n"), 0644))
 	_, _, code = runCode(t, "get", "User")
 	if code != "error.validator.ref.not_found" {
 		t.Fatalf("expected error.validator.ref.not_found, got %q", code)

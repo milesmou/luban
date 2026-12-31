@@ -85,14 +85,15 @@ func (p *project) parseType(raw, space string) *dtype {
 		}
 		d = &dtype{kind: base, attrs: tags("x" + rest)}
 		if suffix == "!" {
-			if _, dup := d.attrs["not-default"]; dup {
-				coded("schema", "error.schema.duplicate_attr", "Duplicate attribute not-default")
-			}
 			d.attrs["not-default"] = "1"
 		}
 		if base == "ref" {
-			if _, dup := d.attrs["ref"]; dup {
-				coded("schema", "error.schema.duplicate_attr", "Duplicate attribute ref")
+			if target, kind, typed := strings.Cut(inner, ":"); typed {
+				if !slices.Contains([]string{"bool", "int", "long", "float", "double", "string"}, kind) {
+					coded("schema", "error.def.field.invalid_type", "Invalid reference key type "+kind)
+				}
+				d.kind = kind
+				inner = target
 			}
 			d.attrs["ref"] = inner
 			d.nullable = suffix == "?"
@@ -147,9 +148,6 @@ func (p *project) parseType(raw, space string) *dtype {
 		name = strings.TrimSpace(name)
 		d = &dtype{attrs: tags(raw), nullable: strings.HasSuffix(name, "?")}
 		if strings.HasSuffix(name, "!") {
-			if _, dup := d.attrs["not-default"]; dup {
-				coded("schema", "error.schema.duplicate_attr", "Duplicate attribute not-default")
-			}
 			d.attrs["not-default"] = "1"
 		}
 		d.kind = strings.TrimRight(name, "?!")
@@ -163,27 +161,18 @@ func (p *project) parseType(raw, space string) *dtype {
 		}
 	}
 	if target, ok := d.attrs["ref"]; ok {
-		spec := strings.TrimSpace(strings.Trim(target, "{}()"))
-		if strings.Contains(spec, ",") {
-			coded("validation", "error.validator.ref.invalid", "Multiple ref targets are not supported: "+target)
-		}
-		name := strings.TrimSuffix(spec, "?")
-		if index, n, hasIdx := strings.Cut(name, "@"); hasIdx {
+		name := target
+		if index, n, ok := strings.Cut(name, "@"); ok {
+			if !valid(index) {
+				coded("validation", "error.validator.ref.invalid", "Invalid index "+index)
+			}
 			d.refIndex = index
 			name = n
 		}
-		resolve := func(n string) *table {
-			if t := p.byName[n]; t != nil {
-				return t
-			}
-			return p.byName[join(ns(n), "Tb"+short(n))]
+		if !qualified(name) {
+			coded("validation", "error.validator.ref.invalid", "Invalid reference "+target)
 		}
-		if !strings.Contains(name, ".") {
-			d.target = resolve(join(space, name))
-		}
-		if d.target == nil {
-			d.target = resolve(name)
-		}
+		d.target = p.resolve(name, space, false)
 		if d.target == nil {
 			coded("validation", "error.validator.ref.missing", "Reference table not found: "+name)
 		}
@@ -193,9 +182,9 @@ func (p *project) parseType(raw, space string) *dtype {
 func (p *project) dependencies(t *table, d *dtype) {
 	if d.target != nil {
 		if p.active(t.groups) && !p.active(d.target.groups) {
-			coded("validation", "error.validator.ref.not_exported", d.target.name+" is not exported")
+			coded("validation", "error.validator.ref.not_exported", d.target.business+" is not exported")
 		}
-		t.deps = unique(t.deps, d.target.name)
+		t.deps = unique(t.deps, d.target.business)
 	}
 	for _, a := range d.args {
 		p.dependencies(t, a)
@@ -212,28 +201,18 @@ func compilePattern(s string) *regexp.Regexp {
 
 func (d *dtype) checkDefinition(parentSeps []string) {
 	d.compileValidators()
-	if kv, explicit := d.attrs["kvsep"]; explicit {
-		if d.kind != "map" || utf8.RuneCountInString(kv) != 1 {
-			coded("schema", "error.schema.invalid_kvsep", "Expected one key separator on a map")
-		}
-		for _, parent := range parentSeps {
-			if strings.Contains(parent, kv) {
-				coded("schema", "error.schema.separator_conflict", "Map key separator conflicts with outer separator")
-			}
+	if sep, explicit := d.attrs["sep"]; explicit {
+		if utf8.RuneCountInString(sep) != 1 || len(d.args) == 0 && d.kind != "vec2" && d.kind != "vec3" {
+			coded("schema", "error.schema.invalid_separator", "Expected a single separator on a vector or container")
 		}
 	}
 	if len(d.args) > 0 || d.kind == "vec2" || d.kind == "vec3" {
 		sep := d.sep()
-		if d.kind == "map" && strings.ContainsAny(sep, d.keySeparators()) {
+		if d.kind == "map" && sep == "=" {
 			coded("schema", "error.schema.separator_conflict", "Map entry and key separators conflict")
 		}
-		// Older nested vector tables may reserve semicolon for the parent.
-		if (d.kind == "vec2" || d.kind == "vec3") && d.attrs["sep"] == "" && slices.ContainsFunc(parentSeps, func(s string) bool { return strings.Contains(s, ";") }) {
-			sep = ":"
-			d.attrs["sep"] = sep
-		}
 		for _, psep := range parentSeps {
-			if strings.ContainsAny(sep, psep) {
+			if sep == psep || d.kind == "map" && psep == "=" {
 				coded("schema", "error.schema.separator_conflict", fmt.Sprintf("Nested %s separator %q conflicts with outer separator %q", d.kind, sep, psep))
 			}
 		}
@@ -243,6 +222,7 @@ func (d *dtype) checkDefinition(parentSeps []string) {
 	}
 	if t := d.target; t != nil {
 		f := d.referenceKey()
+		f.typ.resolveRefs()
 		key := f.name
 		if d.kind != f.typ.kind {
 			coded("validation", "error.validator.ref.type_mismatch_"+t.mode+"_key", d.kind+" cannot reference "+t.name+"."+key)
@@ -298,9 +278,17 @@ func (d *dtype) resolveRefs() {
 	d.resolving = false
 }
 
-func (d *dtype) keySeparators() string {
-	if sep, ok := d.attrs["kvsep"]; ok {
-		return sep
+func (d *dtype) resolvedType() string {
+	kind := d.kind
+	if len(d.args) > 0 {
+		parts := make([]string, len(d.args))
+		for i, a := range d.args {
+			parts[i] = a.resolvedType()
+		}
+		kind += "<" + strings.Join(parts, ":") + ">"
 	}
-	return "=:"
+	if d.nullable {
+		kind += "?"
+	}
+	return kind
 }

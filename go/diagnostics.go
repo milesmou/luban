@@ -12,6 +12,23 @@ func (p *project) capture(fn func()) (ok bool) {
 			if !yes || e["category"] != "data" && e["category"] != "validation" {
 				panic(r)
 			}
+			if p.issueIndex == nil {
+				p.issueIndex = map[string]M{}
+			}
+			key := string(encode([]any{e["file"], e["sheet"], e["field"], e["column"], e["code"]}))
+			if group := p.issueIndex[key]; group != nil {
+				group["count"] = group["count"].(int) + 1
+				if rows := group["sampleRows"].([]any); len(rows) < 3 && e["row"] != nil {
+					group["sampleRows"] = append(rows, e["row"])
+				}
+				return
+			}
+			e["count"] = 1
+			e["sampleRows"] = []any{}
+			if e["row"] != nil {
+				e["sampleRows"] = []any{e["row"]}
+			}
+			p.issueIndex[key] = e
 			if len(p.issues) == maxErrors {
 				panic(M{"version": 1, "ok": false, "exitCode": 1, "errors": p.issues, "truncated": true})
 			}
@@ -28,8 +45,8 @@ func (d *dtype) explain(e M, code string) {
 	case "duplicate_key":
 		hint = "Use a unique key"
 	case "map":
-		e["expected"] = d.keySeparators()
-		hint = "Use a map key separator from expected"
+		e["expected"] = "key=value"
+		hint = "Provide non-empty map keys and values"
 	case "number":
 		hint = "Use a finite numeric value"
 	case "ref":

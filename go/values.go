@@ -3,9 +3,9 @@ package main
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
 type vec2 struct {
@@ -20,13 +20,17 @@ type vec3 struct {
 }
 
 type location struct {
-	t                *table
-	r, c             int
-	path, field, raw string
-	typ              *dtype
+	t                           *table
+	r, c                        int
+	path, field, raw, cell, key string
+	query                       bool
+	typ                         *dtype
 }
 
 func (l location) err(cat, code, msg string) {
+	if l.query {
+		panic(M{"category": "cli", "code": "error.cli.invalid_query_value", "table": l.t.business, "field": l.field, "option": l.path, "value": l.raw, "expectedType": l.typ.kind, "message": msg})
+	}
 	r, c := l.r, l.c
 	if l.t.s.vertical {
 		r, c = c, r
@@ -36,19 +40,19 @@ func (l location) err(cat, code, msg string) {
 	suffix := strings.TrimPrefix(l.path, l.t.record)
 	if cat == "data" {
 		if code == "duplicate_key" {
-			l.path = l.t.name + suffix
+			l.path = l.t.business + suffix
 		} else if l.field != "" {
 			l.path = "{" + l.t.record + "}" + suffix
 			if suffix != "."+l.field {
 				e["elementValue"] = l.raw
 			}
-			l.raw = l.t.s.cell(l.r, l.c)
+			l.raw = l.cell
 		}
 	}
 	if cat == "validation" {
-		l.path = l.t.name
+		l.path = l.t.business
 		if key := l.t.field(l.t.key); key != nil && l.t.mode == "map" {
-			l.path += "[" + l.t.s.cell(l.r, key.col) + "]"
+			l.path += "[" + l.key + "]"
 		}
 		l.path += suffix
 	}
@@ -116,14 +120,6 @@ func keyText(v any) string {
 	}
 	return fmt.Sprint(v)
 }
-func lookupKey(t *table, arg string) string {
-	if arg == "-0" {
-		if f := t.field(t.key); f != nil && (f.typ.kind == "float" || f.typ.kind == "double") {
-			return "0"
-		}
-	}
-	return arg
-}
 func isDefault(v any) bool {
 	if items, ok := v.([]any); ok {
 		return len(items) == 0
@@ -134,7 +130,7 @@ func (p *project) verify(d *dtype, l location, v any) {
 	if v == nil {
 		return
 	}
-	if d.target != nil && !(strings.HasSuffix(d.attrs["ref"], "?") && isDefault(v)) {
+	if d.target != nil {
 		p.checks = append(p.checks, refCheck{l, keyText(v)})
 	}
 	for _, k := range d.validators {
@@ -189,19 +185,22 @@ func (p *project) read(d *dtype, l location) any {
 		a := []any{}
 		var parts []string
 		if s != "" {
-			parts = strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune(sep, r) })
+			parts = strings.Split(s, sep)
 		}
 		seen := map[string]bool{}
 		for _, part := range parts {
+			if strings.TrimSpace(part) == "" {
+				l.path += fmt.Sprintf("[%d]", len(a))
+				l.raw = part
+				l.err("data", "empty_element", "Empty container element")
+			}
 			if d.kind == "map" {
-				pos := strings.IndexAny(part, d.keySeparators())
-				if pos < 0 {
+				kRaw, vRaw, ok := strings.Cut(part, "=")
+				if !ok || strings.TrimSpace(kRaw) == "" || strings.TrimSpace(vRaw) == "" {
 					l.path += fmt.Sprintf("[%d]", len(a))
 					l.raw = part
-					l.err("data", "map", "Expected map key separator: "+d.keySeparators())
+					l.err("data", "map", "Expected non-empty key=value")
 				}
-				_, size := utf8.DecodeRuneInString(part[pos:])
-				kRaw, vRaw := part[:pos], part[pos+size:]
 				subK := l
 				subK.raw = strings.TrimSpace(kRaw)
 				subK.path += fmt.Sprintf("[%d].key", len(a))
@@ -282,9 +281,6 @@ func (p *project) read(d *dtype, l location) any {
 			var vals [3]float32
 			if s != "" {
 				sep := d.sep()
-				if d.attrs["sep"] == "" && !strings.Contains(s, sep) {
-					sep = ":"
-				}
 				parts := strings.Split(s, sep)
 				if len(parts) != dim {
 					l.err("data", "parse_failed", fmt.Sprintf("Expected %d components for %s", dim, d.kind))
@@ -320,26 +316,45 @@ func (p *project) read(d *dtype, l location) any {
 	return v
 }
 
-// Cells to the right of the field header can contain spreadsheet totals.
-func (s *sheet) emptyRecord(r int) bool {
-	row := s.rows[r]
-	for _, v := range row[:min(len(row), len(s.rows[s.varRow]))] {
-		if strings.TrimSpace(v) != "" {
-			return false
-		}
+func cellValue(row []string, col int) string {
+	if col >= len(row) {
+		return ""
 	}
-	return true
+	return row[col]
 }
-func (s *sheet) skipRecord(r int) bool {
-	return strings.HasPrefix(s.cell(r, 0), "#") || s.emptyRecord(r)
-}
-
 func checkWidth(file string, row []string, r, width int) {
 	for c := width; c < len(row); c++ {
 		if row[c] != "" {
 			panic(M{"category": "data", "code": "error.data.extra_column", "file": file, "row": r + 1, "column": c + 1, "expected": width, "value": row[c], "message": "Data beyond CSV header width", "hint": "Check for an unquoted comma or a missing header."})
 		}
 	}
+}
+func (p *project) checkRef(test refCheck) {
+	if !test.loc.typ.referenceExists(test.value) {
+		p.capture(func() { test.loc.err("validation", "ref", test.loc.typ.target.business) })
+	}
+}
+
+// Load dependencies first. Only references within a cycle need to wait
+// for the rest of the project before their keys can be checked.
+func (p *project) validationOrder(needed map[*table]bool) []*table {
+	seen := map[*table]bool{}
+	order := make([]*table, 0, len(p.tables))
+	var visit func(*table)
+	visit = func(t *table) {
+		if seen[t] || needed != nil && !needed[t] {
+			return
+		}
+		seen[t] = true
+		for _, name := range t.deps {
+			visit(p.byName[name])
+		}
+		order = append(order, t)
+	}
+	for _, t := range p.tables {
+		visit(t)
+	}
+	return order
 }
 func (p *project) validate(needed map[*table]bool) int {
 	books := map[string]*openBook{}
@@ -349,47 +364,71 @@ func (p *project) validate(needed map[*table]bool) int {
 		}
 	}()
 	count := 0
-	for _, t := range p.tables {
-		if needed != nil && !needed[t] {
-			continue
-		}
+	for _, t := range p.validationOrder(needed) {
 		s := t.s
-		s.loadRows(books)
-		rowCount := 0
-		var m M
-		retain := p.opt["dataTarget"] != nil && p.active(t.groups)
-		for r := s.start; r < len(s.rows); r++ {
-			if s.name == "" && !s.vertical && len(s.rows[r]) > len(s.rows[s.varRow]) && !strings.HasPrefix(s.cell(r, 0), "#") {
-				p.capture(func() { checkWidth(s.file, s.rows[r], r, len(s.rows[s.varRow])) })
+		width := len(s.rows[s.varRow])
+		var gaps []int
+		if s.name == "" {
+			for i := 1; i < width; i++ {
+				if s.cell(s.varRow, i) == "" {
+					gaps = append(gaps, i)
+				}
 			}
-			if s.skipRecord(r) {
-				continue
+		}
+		m := make([]any, width)
+		write := p.opt["bin"] != nil && p.active(t.groups)
+		if write {
+			t.bin.Write(make([]byte, 5))
+		}
+		key := t.field(t.key)
+		s.records(books, func(r int, row []string) {
+			marker := at(row, 0)
+			if strings.HasPrefix(marker, "#") {
+				return
 			}
-			if marker := s.cell(r, 0); marker != "" {
+			if s.name == "" && !s.vertical && len(row) > width {
+				p.capture(func() { checkWidth(s.file, row, r, width) })
+			}
+			if !slices.ContainsFunc(row[:min(len(row), width)], func(v string) bool { return v != "" }) {
+				return
+			}
+			for _, i := range gaps {
+				if value := cellValue(row, i); value != "" {
+					p.capture(func() {
+						location{t: t, r: r, c: i, raw: value}.err("data", "missing_header", "Value in unnamed column")
+					})
+				}
+			}
+			if marker != "" {
 				p.capture(func() {
-					location{t: t, r: r, c: 0, path: t.name, raw: marker}.err("data", "invalid_row_marker", "Column A of a data row must be empty or start with #")
+					location{t: t, r: r, c: 0, path: t.business, raw: marker}.err("data", "invalid_row_marker", "Leave column A empty or start with #")
 				})
-				continue
+				return
 			}
-			if m == nil {
-				m = make(M, len(t.fields))
-			} else {
-				clear(m)
+			clear(m)
+			start := len(p.checks)
+			idText := ""
+			if key != nil {
+				idText = at(row, key.col)
+			}
+			loc := func(f *field) location {
+				v := cellValue(row, f.col)
+				return location{t: t, r: r, c: f.col, path: f.path, field: f.name, raw: v, cell: v, key: idText, typ: f.typ}
 			}
 			for _, f := range t.fields {
 				if needed != nil && !p.active(f.groups) {
 					continue
 				}
 				before := len(p.checks)
-				l := location{t, r, f.col, f.path, f.name, s.value(r, f.col), f.typ}
-				if !p.capture(func() { m[f.name] = p.read(f.typ, l) }) {
+				l := loc(f)
+				if !p.capture(func() { m[f.col] = p.read(f.typ, l) }) {
 					p.checks = p.checks[:before]
 					if t.mode == "one" {
 						t.invalidIndex = true
 					}
 				}
 			}
-			rowCount++
+			t.count++
 			for _, idx := range t.indexes {
 				id, ok := idx.key(m)
 				if !ok {
@@ -399,26 +438,42 @@ func (p *project) validate(needed map[*table]bool) int {
 				if t.keys[id] {
 					f := idx.fields[0]
 					p.capture(func() {
-						location{t, r, f.col, f.path, f.name, s.value(r, f.col), f.typ}.err("data", "duplicate_key", "Duplicate key "+id)
+						loc(f).err("data", "duplicate_key", "Duplicate key "+id)
 					})
 				}
 				t.keys[id] = true
 			}
-			if retain || p.keep != nil && p.keep(t, m) {
-				t.rows = append(t.rows, m)
-				m = nil
+			if len(p.issues) == 0 {
+				if write {
+					for _, f := range t.fields {
+						if p.active(f.groups) {
+							p.binary(&t.bin, f.typ, m[f.col])
+						}
+					}
+				}
+				if p.visit != nil {
+					p.visit(t, m, t.count, p.checks[start:])
+				}
 			}
+			pending := p.checks[:start]
+			for _, test := range p.checks[start:] {
+				if test.loc.typ.target.complete {
+					p.checkRef(test)
+				} else {
+					pending = append(pending, test)
+				}
+			}
+			p.checks = pending
 			count++
-		}
-		if t.mode == "one" && rowCount != 1 {
+		})
+		t.complete = true
+		if t.mode == "one" && t.count != 1 {
 			t.invalidIndex = true
 			p.capture(func() { coded("data", "error.data.singleton_count", t.name+" table mode=one, but size != 1") })
 		}
 	}
 	for _, test := range p.checks {
-		if !test.loc.typ.referenceExists(test.value) {
-			p.capture(func() { test.loc.err("validation", "ref", test.loc.typ.target.name) })
-		}
+		p.checkRef(test)
 	}
 	if len(p.issues) > 0 {
 		panic(M{"version": 1, "ok": false, "exitCode": 1, "errors": p.issues, "tables": len(p.tables), "records": count})
@@ -426,15 +481,15 @@ func (p *project) validate(needed map[*table]bool) int {
 	return count
 }
 
-func (idx tableIndex) key(row M) (string, bool) {
+func (idx tableIndex) key(row []any) (string, bool) {
 	if len(idx.fields) == 1 {
-		value, ok := row[idx.name]
-		return idx.name + "=" + keyText(value), ok
+		value := row[idx.fields[0].col]
+		return idx.name + "=" + keyText(value), value != nil
 	}
 	values := make([]any, len(idx.fields))
 	for i, f := range idx.fields {
-		v, ok := row[f.name]
-		if !ok {
+		v := row[f.col]
+		if v == nil {
 			return "", false
 		}
 		if (f.typ.kind == "float" || f.typ.kind == "double") && isDefault(v) {

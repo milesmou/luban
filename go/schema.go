@@ -4,14 +4,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
-)
-
-var (
-	csvFilePattern    = regexp.MustCompile("^#?([a-zA-Z0-9._]+)(-.*)?$")
-	excelSheetPattern = regexp.MustCompile("^([a-zA-Z0-9._]+)(-.*)?$")
 )
 
 type sheet struct {
@@ -101,7 +95,7 @@ func (p *project) scan() {
 	}))
 }
 func (p *project) readInput(file, abs string) {
-	if p.opt["checkExcel"] != nil {
+	if p.action == "excel" {
 		if strings.EqualFold(filepath.Ext(file), ".csv") {
 			p.auditCSV(file, abs)
 		}
@@ -114,7 +108,7 @@ func (p *project) readInput(file, abs string) {
 		if p.action == "format" {
 			s.prepareFormat()
 		} else {
-			s.rows, s.deferred = csvRows(abs, file, headersOnly)
+			s.rows, s.deferred = csvRows(abs, file)
 		}
 		p.sheets[file] = s
 	case ".xlsx":
@@ -141,21 +135,23 @@ type field struct {
 	typ                      *dtype
 }
 type table struct {
-	indexes                               []tableIndex
-	byField                               map[string]*field
-	sources                               []*table
-	defaultIndex                          bool
-	name, record, key, mode, out, comment string
-	groups, deps                          []string
-	fields                                []*field
-	s                                     *sheet
-	rows                                  []M
-	keys                                  map[string]bool
-	invalidIndex                          bool
+	indexes                      []tableIndex
+	byField                      map[string]*field
+	sources                      []*table
+	defaultIndex                 bool
+	name, record, key, mode, out string
+	groups, deps                 []string
+	fields                       []*field
+	s                            *sheet
+	business                     string
+	bin                          buffer
+	count                        int
+	keys                         map[string]bool
+	complete, invalidIndex       bool
 }
 
 func (t *table) summary() M {
-	return M{"name": t.name, "key": t.key, "file": t.s.input()}
+	return M{"name": t.business, "key": t.key, "file": t.s.input()}
 }
 func (t *table) field(name string) *field { return t.byField[name] }
 
@@ -186,6 +182,9 @@ func tags(v string) map[string]string {
 			k, v, _ := strings.Cut(buf.String(), "=")
 			if k != "" {
 				k = strings.TrimSpace(k)
+				if k == "ref" || k == "not-default" || k == "kvsep" {
+					coded("schema", "error.schema.invalid_attribute", "Invalid attribute "+k)
+				}
 				if _, exists := attrs[k]; exists {
 					coded("schema", "error.schema.duplicate_attr", "Duplicate attribute "+k)
 				}
@@ -285,6 +284,9 @@ func (s *sheet) fields() []*field {
 	}()
 	for i := 0; i < s.start; i++ {
 		badRow = i
+		if s.name == "" && !s.vertical {
+			checkWidth(s.file, s.rows[i], i, len(s.rows[s.varRow]))
+		}
 		if i == s.varRow {
 			continue
 		}
@@ -313,6 +315,13 @@ func (s *sheet) fields() []*field {
 	for j := 1; j < len(s.rows[s.varRow]); j++ {
 		badRow, badCol = s.varRow, j
 		name := s.cell(s.varRow, j)
+		if name == "" && s.name == "" {
+			for i := 0; i < s.start; i++ {
+				if s.cell(i, j) != "" {
+					coded("schema", "error.schema.missing_header", "Empty field name above a non-empty cell")
+				}
+			}
+		}
 		if name == "" || strings.HasPrefix(name, "#") {
 			continue
 		}
@@ -326,19 +335,17 @@ func (s *sheet) fields() []*field {
 	}
 	return fields
 }
-func (p *project) addTable(s *sheet, name, record, comment string) {
+func (p *project) addTable(s *sheet, business string) {
+	name := join(ns(business), "Tb"+short(business))
+	record := join(ns(business), "T"+short(business))
 	if s == nil || len(s.rows) == 0 {
 		schemaErr("Missing input for %s", name)
 	}
 	defer s.annotate(nil, "")
-	if !qualified(strings.ReplaceAll(name, "-", "_")) {
-		schemaErr("Invalid table %s", name)
+	if !qualified(business) {
+		coded("schema", "error.schema.invalid_table_name", "Invalid table name "+business)
 	}
-	if !qualified(strings.ReplaceAll(record, "-", "_")) {
-		schemaErr("Invalid record type %s", record)
-	}
-	// Table and record names share the same namespace and stem.
-	if p.byName[name] != nil {
+	if p.byName[business] != nil {
 		schemaErr("Duplicate table %s", name)
 	}
 	s.layout()
@@ -361,13 +368,12 @@ func (p *project) addTable(s *sheet, name, record, comment string) {
 		key:          meta["index"],
 		mode:         s.mode,
 		out:          strings.ToLower(strings.ReplaceAll(name, ".", "_")),
-		comment:      comment,
-		groups:       split(meta["group"]),
-		fields:       fields,
-		s:            s,
-		keys:         map[string]bool{},
-		deps:         []string{},
-		rows:         []M{},
+
+		groups: split(meta["group"]),
+		fields: fields,
+		s:      s,
+		keys:   map[string]bool{},
+		deps:   []string{},
 	}
 	p.checkGroups(t.groups)
 	if t.mode == "one" && t.key != "" {
@@ -384,7 +390,8 @@ func (p *project) addTable(s *sheet, name, record, comment string) {
 	if raw, ok := meta["index"]; ok && raw == "" {
 		coded("schema", "error.schema.invalid_index", "Empty index")
 	}
-	p.byName[t.name] = t
+	t.business = business
+	p.byName[business] = t
 	p.tables = append(p.tables, t)
 }
 func (p *project) schema() {
@@ -397,20 +404,12 @@ func (p *project) schema() {
 
 	for _, k := range files {
 		s := p.sheets[k]
-		pattern := excelSheetPattern
-		raw := strings.TrimSpace(s.name)
-		if raw == "" {
-			pattern = csvFilePattern
-			raw = strings.TrimSuffix(filepath.Base(s.file), filepath.Ext(s.file))
+		n := s.name
+		if n == "" {
+			n = strings.TrimSuffix(filepath.Base(s.file), filepath.Ext(s.file))
 		}
-		match := pattern.FindStringSubmatch(raw)
-		if len(match) < 2 {
-			continue
-		}
-		n := match[1]
-		c := ""
-		if len(match) > 2 {
-			c = strings.TrimSpace(strings.TrimLeft(match[2], "-"))
+		if !qualified(n) {
+			panic(M{"category": "schema", "code": "error.schema.invalid_table_name", "file": s.file, "sheet": s.name, "value": n, "message": "Invalid table name " + n})
 		}
 		namespace := ns(n)
 		dir := filepath.ToSlash(filepath.Dir(s.file))
@@ -418,10 +417,7 @@ func (p *project) schema() {
 			namespace = join(strings.ReplaceAll(dir, "/", "."), namespace)
 		}
 		v := short(n)
-		if len(v) > 2 && strings.HasPrefix(v, "Tb") && v[2] >= 'A' && v[2] <= 'Z' {
-			v = v[2:]
-		}
-		p.addTable(s, join(namespace, "Tb"+v), join(namespace, "T"+v), c)
+		p.addTable(s, join(namespace, v))
 	}
 	for _, t := range p.tables {
 		t.byField = make(map[string]*field, len(t.fields))
@@ -499,26 +495,39 @@ func (p *project) compileIndexes(t *table) {
 		t.indexes = append(t.indexes, idx)
 	}
 }
-func (p *project) find(name string) *table {
-	var match []*table
-	var names []string
-	qualified := join(ns(name), "Tb"+short(name))
-	for _, t := range p.visibleTables {
-		if name == t.name {
+func (p *project) resolve(name, space string, query bool) *table {
+	visible := func(t *table) bool { return t != nil && (!query || p.active(t.groups)) }
+	if !strings.Contains(name, ".") && space != "" {
+		if t := p.byName[join(space, name)]; visible(t) {
 			return t
 		}
-		if name == short(t.name) || t.name == qualified || qualified == short(t.name) {
-			match = append(match, t)
-			names = append(names, t.name)
+	}
+	if t := p.byName[name]; visible(t) {
+		return t
+	}
+	var found *table
+	var names []string
+	for _, t := range p.tables {
+		if visible(t) && short(t.business) == name {
+			found = t
+			names = append(names, t.business)
 		}
 	}
-	if len(match) == 0 {
+	if len(names) > 1 {
+		cat := "schema"
+		if query {
+			cat = "cli"
+		}
+		panic(M{"category": cat, "code": "error." + cat + ".ambiguous_table", "table": name, "candidates": names, "message": "Ambiguous table " + name})
+	}
+	return found
+}
+func (p *project) find(name string) *table {
+	t := p.resolve(name, "", true)
+	if t == nil {
 		unknown("table", name)
 	}
-	if len(match) > 1 {
-		cli("Ambiguous table %s: %s", name, strings.Join(names, ", "))
-	}
-	return match[0]
+	return t
 }
 func (p *project) compileField(t *table, f *field) {
 	header := "##group"

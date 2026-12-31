@@ -73,14 +73,27 @@ func (p *project) formatCSV(stats M) {
 		stats["dryRun"] = true
 		return
 	}
-	for _, op := range plans {
+	verify := func(op *plan) {
 		if snapshot(existing(op.path)) != op.before {
-			coded("output", "error.output.input_changed", "CSV changed during format: "+op.path)
+			panic(M{"category": "output", "code": "error.output.input_changed", "file": op.path, "message": "CSV changed during format: " + op.path})
 		}
 	}
-	for _, op := range plans {
+	staged := make([]string, len(plans))
+	for i, op := range plans {
+		verify(op)
 		st, err := os.Stat(op.path)
 		check(err)
-		saveMode(op.path, op.data, st.Mode().Perm(), op.before)
+		if st.Mode().Perm()&0222 == 0 {
+			coded("output", "error.output.read_only", "Read-only CSV: "+op.path)
+		}
+		staged[i] = stage(op.path, op.data, st.Mode().Perm())
+		defer os.Remove(staged[i])
+	}
+	for _, op := range plans {
+		verify(op)
+	}
+	for i, op := range plans {
+		verify(op)
+		check(os.Rename(staged[i], op.path))
 	}
 }

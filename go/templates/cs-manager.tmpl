@@ -1,14 +1,9 @@
 public partial class {{.Manager}}
 {
-    private readonly System.Func<string, ByteBuf> _loader;
+    private readonly System.Func<string, byte[]> _loader;
     private readonly System.Collections.Generic.Dictionary<string, object> _cache = new System.Collections.Generic.Dictionary<string, object>();
 
     public {{.Manager}}(System.Func<string, byte[]> loader, bool lazy = false)
-        : this(file => new ByteBuf(loader(file)), lazy)
-    {
-    }
-
-    public {{.Manager}}(System.Func<string, ByteBuf> loader, bool lazy = false)
     {
         _loader = loader;
         if (!lazy) LoadAll();
@@ -19,7 +14,7 @@ public partial class {{.Manager}}
     {
         switch (name)
         {
-{{range .Tables}}            case nameof({{.Name}}): return new {{.Type}}(_loader({{.File}}));
+{{range .Tables}}            case nameof({{.Name}}): return new {{.Type}}(new ByteBuf(_loader({{.File}})));
 {{end}}            default: throw new System.ArgumentException("Unknown table: " + name, nameof(name));
         }
     }

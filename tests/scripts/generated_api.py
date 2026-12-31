@@ -26,22 +26,22 @@ def setup():
     write("Data/Scalar.csv", """##var,id,quality,bonus,starts,opt_target,opt_word,pos,offset,opt_pos,path
 ##type,int,string#set=COMMON|RARE,int?,datetime,ref<battle.Target>?,ref<Word>?,vec2,vec3,vec2?,list<vec2>
 ,1,RARE,null,2026-01-01 00:00:00,null,null,1.5;2.5,1;-2.5;3,,0;0|3;4
-,2,COMMON,-128,2026-01-02,2,k1,5:6,0:0:0,7.5:8.5,
+,2,COMMON,-128,2026-01-02,2,k1,5;6,0;0;0,7.5;8.5,
 """)
     write("Data/Other.csv", """##var,id,items,set_items,by_name
-##type,int,list<ref<battle.TbTarget>>,set<ref<battle.TbTarget>>,map<string:ref<battle.TbTarget>>
+##type,int,list<ref<battle.Target>>,set<ref<battle.Target>>,map<string:ref<battle.Target>>
 ,1,1|2,1|2,hi=1|hey=2
 """)
     write("Data/Nested.csv", """##var,id,grid,groups,pairs
 ##type,int,list<list<int>#sep=:>,map<string:list<int>#sep=;>,list<map<string:int>#sep=;>
 ,1,1:2|3:4,a=1;2|b=3;4,a=1|b=2
 """)
-    write("Data/Global.csv", "##global,##type,##,\ntarget,int#ref=battle.TbTarget,目标,1\norigin,vec3,原点,1:2:3\n")
+    write("Data/Global.csv", "##global,##type,##,\ntarget,ref<battle.Target>,目标,1\norigin,vec3,原点,1;2;3\n")
     write("Data/Zone.csv", "##list#index=id|code,id,code\n##type,int,string\n,1,east\n")
     write("Data/Rank.csv", "##list#index=id|stage+stars,id,stage,stars\n##type,int,int,int\n,9,2,3\n")
     write("Data/Score.csv", "##list#index=uid+stage,uid,stage,points\n##type,int,int,int\n,1,2,99\n")
-    run(exe, "-c", "cs", "ts", "js", "gd", "--fieldNaming", "language")
-    run(exe, "-c", "cs", "--codeOnly", "--fieldNaming", "language", "--unity", "--file", "UnitySchema.cs", "--codeDir", "Gen/unity/cs")
+    run(exe, "-c", "cs", "ts", "js", "gd", "--naming", "language")
+    run(exe, "-c", "cs", "--codeOnly", "--naming", "language", "--unity", "--file", "UnitySchema.cs", "--codeDir", "Gen/unity/cs")
 
 
 def cs():
@@ -168,7 +168,7 @@ def godot():
     script = """extends SceneTree
 const SchemaFile = preload("res://Gen/all/gd/schema.gd")
 func read(name):
-    return SchemaFile.ByteBuf.new(FileAccess.get_file_as_bytes("res://Gen/all/bin/%s.bin" % name))
+    return FileAccess.get_file_as_bytes("res://Gen/all/bin/%s.bin" % name)
 func _initialize():
     var tables = SchemaFile.CfgTables.new(read)
     assert(tables.tbTarget.get_item(1) is SchemaFile.BattleTTarget)

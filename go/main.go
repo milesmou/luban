@@ -16,14 +16,13 @@ import (
 var helpTemplate string
 var help, optionByFlag = optionHelp(helpTemplate)
 
-var version = "1.1.0"
+var version = "2.0.0"
 
 var (
 	identifier = regexp.MustCompile("^[a-zA-Z_][a-zA-Z_0-9]*$")
-	negIntRe   = regexp.MustCompile("^-[0-9]+$")
+	negNumber  = regexp.MustCompile("^-(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)(?:[eE][+-]?[0-9]+)?$")
 
-	defaultGroups = []string{"c", "s"}
-	allGroups     = []string{"c", "s"}
+	allGroups = []string{"c", "s"}
 )
 
 type M = map[string]any
@@ -34,14 +33,14 @@ type project struct {
 	offset, limit                              int
 	issues                                     []M
 	opt                                        options
-	extra                                      map[string]string
 	dir, target, module, manager, action, name string
 	groups                                     []string
 	sheets                                     map[string]*sheet
 	tables, visibleTables                      []*table
 	csvCount                                   int
 	checks                                     []refCheck
-	keep                                       func(*table, M) bool
+	visit                                      func(*table, []any, int, []refCheck)
+	issueIndex                                 map[string]M
 	byName                                     map[string]*table
 }
 
@@ -51,31 +50,11 @@ func (o options) val(k, d string) string {
 	}
 	return d
 }
-func (p *project) x(t, k, d string) string {
-	if t != "" {
-		if v, ok := p.extra[t+"."+k]; ok {
-			return v
-		}
-	}
-	if v, ok := p.extra[k]; ok {
-		return v
-	}
-	return d
-}
-func (p *project) boolean(family, key string, def bool) bool {
-	switch strings.ToLower(p.x(family, key, "")) {
-	case "":
-		return def
-	case "false", "0":
-		return false
-	case "true", "1":
-		return true
-	}
-	coded("validation", "error.env.invalid_bool_option", "Invalid bool option "+key)
-	return false
-}
 func split(s string) []string {
-	return strings.FieldsFunc(s, func(c rune) bool { return c == '|' })
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "|")
 }
 func check(e error) {
 	if e != nil {
@@ -86,10 +65,7 @@ func fail(cat, msg string, args ...any) {
 	panic(M{"category": cat, "code": "error." + cat, "message": fmt.Sprintf(msg, args...)})
 }
 func coded(category, code, msg string) { panic(M{"category": category, "code": code, "message": msg}) }
-func cli(msg string, a ...any) {
-	panic(M{"category": "cli", "code": "error.cli.argument", "message": fmt.Sprintf(msg, a...)})
-}
-func schemaErr(msg string, a ...any) { fail("schema", msg, a...) }
+func schemaErr(msg string, a ...any)   { fail("schema", msg, a...) }
 func encode(v any) []byte {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -115,32 +91,38 @@ func unique(a []string, s string) []string {
 }
 func parse(args []string) *project {
 	o := options{}
-	p := &project{limit: -1, opt: o, extra: map[string]string{}, sheets: map[string]*sheet{}}
+	p := &project{limit: -1, opt: o, sheets: map[string]*sheet{}}
 	var pos []string
 	for i := 0; i < len(args); i++ {
 		k, v, eq := strings.Cut(args[i], "=")
-		if !strings.HasPrefix(k, "-") || len(pos) >= 2 && (pos[0] == "get" || pos[0] == "refs") && negIntRe.MatchString(k) {
+		if !strings.HasPrefix(k, "-") || len(pos) >= 2 && (pos[0] == "get" || pos[0] == "refs") && negNumber.MatchString(k) {
 			if len(pos) != i {
-				cli("Unknown option: %s", args[i])
+				unknown("option", args[i])
 			}
 			pos = append(pos, args[i])
 			continue
 		}
 		spec, ok := optionByFlag[k]
 		if !ok {
-			cli("Unknown option: %s", args[i])
+			unknown("option", args[i])
 		}
 		k = spec.name
+		if o[k] != nil && k != "where" && k != "fields" && !spec.multi {
+			if !eq && spec.value != "" && i+1 < len(args) {
+				v = args[i+1]
+			}
+			optionError("duplicate_option", k, append(slices.Clone(o[k]), v))
+		}
 		if spec.value == "" {
 			if eq {
-				cli("Unexpected value for --%s", k)
+				optionError("unexpected_value", k, v)
 			}
 			o[k] = []string{"true"}
 			continue
 		}
 		if !eq {
 			if i+1 == len(args) || strings.HasPrefix(args[i+1], "-") {
-				cli("Missing value for --%s", k)
+				optionError("missing_value", k, "")
 			}
 			i++
 			v = args[i]
@@ -151,39 +133,31 @@ func parse(args []string) *project {
 			o[k] = append(o[k], args[i])
 		}
 	}
-	for _, arg := range o["xargs"] {
-		a, b, ok := strings.Cut(arg, "=")
-		if !ok || a == "" {
-			coded("cli", "error.cli.invalid_xargs", "Expected key=value: "+arg)
-		}
-		p.extra[a] = b
-	}
 	if len(pos) > 0 {
 		p.action = pos[0]
 		switch p.action {
-		case "list", "schema", "format":
+		case "list", "schema", "format", "excel":
 			if len(pos) != 1 {
-				cli("Unexpected argument: %s", pos[1])
+				unknown("argument", pos[1])
 			}
 		case "info", "get", "refs", "deps":
 			if len(pos) < 2 || p.action == "refs" && len(pos) < 3 {
-				cli("Expected table name and record key for refs, or table name for info/get/deps")
+				optionError("missing_argument", p.action, pos)
 			}
 			p.name = pos[1]
 			p.args = pos[2:]
 		default:
-			cli("Unknown command: %s", pos[0])
+			unknown("command", pos[0])
 		}
 	}
 	styles := []string{"original", "language", "camelCase", "PascalCase", "snake_case"}
-	for _, style := range o["fieldNaming"] {
+	for _, style := range o["naming"] {
 		if !slices.Contains(styles, style) {
-			panic(M{"category": "cli", "code": "error.cli.invalid_field_naming", "message": "Invalid --fieldNaming: " + style, "value": style, "expected": styles})
+			panic(M{"category": "cli", "code": "error.cli.invalid_field_naming", "message": "Invalid --naming: " + style, "value": style, "expected": styles})
 		}
 	}
 	p.checkMode()
 	p.parseFilters()
-	p.checkExtras()
 
 	p.dir = o.val("dataDir", ".")
 	if o["dataDir"] == nil {
@@ -191,30 +165,22 @@ func parse(args []string) *project {
 			p.dir = "Data"
 		}
 	}
-	for _, target := range o["target"] {
-		switch target {
-		case "all", "client", "c", "server", "s":
-		default:
-			panic(M{"category": "cli", "code": "error.cli.invalid_target", "option": "--target", "value": target, "target": target, "expected": []string{"all", "client", "c", "server", "s"}, "message": "Invalid target: " + target})
-		}
-	}
 	p.target = o.val("target", "all")
-	switch p.target {
-	case "c":
-		p.target = "client"
-	case "s":
-		p.target = "server"
+	if p.target != "all" && !slices.Contains(allGroups, p.target) {
+		panic(M{"category": "cli", "code": "error.cli.invalid_target", "option": "--target", "value": p.target, "expected": []string{"all", "c", "s"}, "message": "Invalid target: " + p.target})
 	}
 	p.manager = o.val("manager", "Tables")
-	p.module = o.val("topModule", "cfg")
-	if !valid(p.manager) || p.module != "" && !qualified(p.module) {
-		cli("Invalid manager %q or module %q", p.manager, p.module)
+	p.module = o.val("module", "cfg")
+	if !valid(p.manager) {
+		optionError("invalid_identifier", "manager", p.manager)
+	}
+	if p.module != "" && !qualified(p.module) {
+		optionError("invalid_identifier", "module", p.module)
 	}
 	p.groups = slices.Clone(allGroups)
-	if g := map[string]string{"client": "c", "server": "s"}[p.target]; g != "" {
-		p.groups = []string{g}
+	if p.target != "all" {
+		p.groups = []string{p.target}
 	}
-	p.checkGroups(p.groups)
 	p.configureOutputs()
 	return p
 }
@@ -227,7 +193,7 @@ func (p *project) checkGroups(groups []string) {
 }
 func (p *project) active(groups []string) bool {
 	if len(groups) == 0 {
-		groups = defaultGroups
+		return true
 	}
 	for _, g := range groups {
 		if slices.Contains(p.groups, g) {
@@ -239,14 +205,14 @@ func (p *project) active(groups []string) bool {
 func (p *project) run() any {
 	o := p.opt
 	p.scan()
-	if o["checkExcel"] != nil {
+	if p.action == "excel" {
 		return p.excelReport()
 	}
 	p.schema()
 	if p.action != "" && p.action != "format" {
 		return p.inspect()
 	}
-	generating := len(o["codeTarget"])+len(o["dataTarget"]) > 0
+	generating := len(o["codeTarget"])+len(o["bin"]) > 0
 	if generating && len(p.visibleTables) == 0 {
 		dir, err := filepath.Abs(p.dir)
 		check(err)

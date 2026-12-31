@@ -1,4 +1,4 @@
-{{if .TS}}type ByteBufSource = ByteBuf | ArrayBuffer | Uint8Array
+{{if .TS}}type ByteBufSource = ArrayBuffer | Uint8Array
 type ByteBufLoader = (file: string) => ByteBufSource
 
 {{end}}export class {{.Manager}} {
@@ -35,7 +35,7 @@ type ByteBufLoader = (file: string) => ByteBufSource
     }
 
     {{if .TS}}private _decode(name: string, raw: ByteBufSource){{else}}_decode(name, raw){{end}} {
-        const value = raw instanceof ByteBuf ? raw : new ByteBuf(raw);
+        const value = new ByteBuf(raw);
         switch (name) {
 {{range .Tables}}            case '{{.Name}}': return new {{.Type}}(value);
 {{end}}            default: throw new Error('Unknown table: ' + name);

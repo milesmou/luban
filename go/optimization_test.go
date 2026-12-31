@@ -14,12 +14,12 @@ func TestStrictDefinitions(t *testing.T) {
 		{"int?!", "1", "error.def.field.invalid_type"},
 		{"int!!", "1", "error.def.field.invalid_type"},
 		{"int#range=[1..5]#range=[0..10]", "8", "error.schema.duplicate_attr"},
-		{"int!#not-default=1", "8", "error.schema.duplicate_attr"},
+		{"int!#not-default=1", "8", "error.schema.invalid_attribute"},
 		{"list<int>!", "", "error.validator.not_default"},
 		{"map<string:int>!", "", "error.validator.not_default"},
 		{"set<int>!", "", "error.validator.not_default"},
 		{"list<int>!", "0", ""},
-		{"map<float:int>", "0:1|-0:2", "error.data.parse_failed"},
+		{"map<float:int>", "0=1|-0=2", "error.data.parse_failed"},
 		{"set<double>", "0|-0", "error.data.parse_failed"},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
@@ -67,8 +67,8 @@ func TestLocalRefPriority(t *testing.T) {
 	for _, dir := range []string{"A", "Z"} {
 		check(os.Mkdir("Data/"+dir, 0755))
 		check(os.WriteFile("Data/"+dir+"/Item.csv", []byte("##var,id\n##type,int\n,2\n"), 0644))
-		check(os.WriteFile("Data/"+dir+"/Shop.csv", []byte("##var,id,item\n##type,int,int#ref=TbItem\n,9,2\n"), 0644))
-		if out, _, c := runCode(t, "refs", dir+".Item", "2"); c != "" || !strings.Contains(out, dir+".TbShop") {
+		check(os.WriteFile("Data/"+dir+"/Shop.csv", []byte("##var,id,item\n##type,int,ref<Item>\n,9,2\n"), 0644))
+		if out, _, c := runCode(t, "refs", dir+".Item", "2"); c != "" || !strings.Contains(out, dir+".Shop") {
 			t.Fatal(out, c)
 		}
 	}
@@ -76,7 +76,7 @@ func TestLocalRefPriority(t *testing.T) {
 func TestBinReuseScope(t *testing.T) {
 	fixture(t, "##var,id,price\n##type,int,int\n,1,20\n")
 	check(os.WriteFile("Data/Shop.csv", []byte("##var,id\n##type,int\n,1\n"), 0644))
-	parse([]string{"-d", "bin"}).run()
+	parse([]string{"--bin"}).run()
 	for _, tc := range []struct {
 		body   string
 		reused int
@@ -86,7 +86,7 @@ func TestBinReuseScope(t *testing.T) {
 		{"##var,id,price\n##type,int,float\n,1,30\n", 1},
 	} {
 		check(os.WriteFile("Data/Item.csv", []byte(tc.body), 0644))
-		stats := parse([]string{"-c", "ts", "--manager", "Custom", "-x", "cs.vector=unity"}).run().(M)
+		stats := parse([]string{"-c", "ts", "--manager", "Custom"}).run().(M)
 		if stats["reused"] != tc.reused {
 			t.Fatal(stats)
 		}
@@ -147,4 +147,29 @@ func FuzzDefinition(f *testing.F) {
 		p.validate(nil)
 		p.code("ts")
 	})
+}
+
+func BenchmarkLargeTables(b *testing.B) {
+	b.Chdir(b.TempDir())
+	b.Setenv("LOCALAPPDATA", b.TempDir())
+	b.Setenv("XDG_CACHE_HOME", b.TempDir())
+	check(os.Mkdir("Data", 0755))
+	var items, shops strings.Builder
+	items.WriteString("##var,id,price\n##type,int,int\n")
+	shops.WriteString("##var,id,item\n##type,int,ref<Item>\n")
+	for i := 1; i <= 100000; i++ {
+		fmt.Fprintf(&items, ",%d,50\n", i)
+		fmt.Fprintf(&shops, ",%d,%d\n", i, i)
+	}
+	check(os.WriteFile("Data/Item.csv", []byte(items.String()), 0644))
+	check(os.WriteFile("Data/Shop.csv", []byte(shops.String()), 0644))
+	for _, args := range [][]string{{"get", "Item", "1", "5", "50000", "100000"}, {"refs", "Item", "1", "50000", "100000"}, {"--bin"}} {
+		b.Run(args[0], func(b *testing.B) {
+			parse(args).run()
+			b.ReportAllocs()
+			for b.Loop() {
+				parse(args).run()
+			}
+		})
+	}
 }

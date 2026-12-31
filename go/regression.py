@@ -142,8 +142,8 @@ def check_excel(exe, root):
 def check_projects(exe, root):
     for label, setup, args in [
         ("docs", example_files, []),
-        ("client", example_files, ["-t", "client"]),
-        ("server", example_files, ["-t", "server"]),
+        ("c", example_files, ["-t", "c"]),
+        ("s", example_files, ["-t", "s"]),
         ("edges", edge_files, []),
     ]:
         work = root / label
@@ -156,7 +156,7 @@ def check_projects(exe, root):
         assert stats["ok"] is True and stats["tables"] >= len(visible) > 0
         bins = sorted(p.name for p in (work / "Gen" / target / "bin").glob("*.bin"))
         assert len(bins) == len(visible) and stats["created"] == len(bins) + 4, (label, bins, stats)
-        if label == "server":
+        if label == "s":
             assert "tbtip.bin" not in bins
         assert list((work / "Gen" / target / "cs").iterdir()) == [work / "Gen" / target / "cs" / "Schema.cs"]
         assert (work / "Gen" / target / "ts" / "schema.ts").is_file()

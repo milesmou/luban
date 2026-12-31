@@ -1,4 +1,4 @@
 ﻿##var,id,item_id,bonus_id,amount
-##type,int,int#ref=Item,int#ref=Item?,int#range=[1..99]
-,1,1001,0,1
+##type,int,ref<Item>,ref<Item>?,int#range=[1..99]
+,1,1001,,1
 ,2,1002,1001,5

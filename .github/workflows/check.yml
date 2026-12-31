@@ -25,7 +25,7 @@ jobs:
           go vet ./...
           go test ./...
           go test -run '^$' -fuzz '^FuzzDefinition$' -fuzztime=10s
-          go test -run '^$' -bench BenchmarkQuery -benchmem -benchtime=3x
+          go test -run '^$' -bench 'Benchmark(Query|LargeTables)$' -benchmem -benchtime=3x
   consumers:
     runs-on: windows-latest
     steps:

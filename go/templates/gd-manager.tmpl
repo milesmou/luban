@@ -24,12 +24,11 @@ class {{.Manager}}:
 {{end}}            _:
                 push_error("Unknown table: " + table_name)
                 return null
-        var data = _loader.call(file)
-        if data is PackedByteArray:
-            data = ByteBuf.new(data)
-        if not data is ByteBuf:
-            push_error("Expected PackedByteArray or ByteBuf for " + table_name)
+        var raw = _loader.call(file)
+        if not raw is PackedByteArray:
+            push_error("Expected PackedByteArray for " + table_name)
             return null
+        var data = ByteBuf.new(raw)
         var table = table_type.new(data)
         if not data.error.is_empty() or data.remaining() != 0:
             push_error("Cannot read " + table_name + ": " + (data.error if not data.error.is_empty() else "trailing bytes"))

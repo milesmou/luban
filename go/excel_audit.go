@@ -75,7 +75,7 @@ func (p *project) auditCSV(file, path string) {
 		issue("missing_bom", 0, 0, "Save as CSV UTF-8 with BOM for Excel.")
 	}
 	globalType, globalValue := -1, -1
-	bad, column := walkCSV(in, func(r *csv.Reader, row []string, line int) bool {
+	bad, column := walkCSV(in, false, func(r *csv.Reader, row []string, line int) bool {
 		marker := at(row, 0)
 		if excelHeader.MatchString(marker) || line == 1 && (len(row) == 1 && strings.HasPrefix(marker, "##") || strings.HasPrefix(strings.ToLower(marker), "sep=")) ||
 			len(row) == 1 && strings.HasPrefix(marker, ";") {
@@ -110,7 +110,24 @@ func (p *project) auditCSV(file, path string) {
 				}
 			}
 		}
+		if horizontal || marker == "##type" || globalHeader(marker) || globalType >= 0 {
+			for i, v := range row {
+				if globalType >= 0 && line > 1 && i != 0 && i != globalType {
+					continue
+				}
+				if strings.TrimSpace(v) != v || strings.ContainsAny(v, "\u200b\u200c\u200d\u2060\ufeff\u00a0") {
+					issue("header_whitespace", line, i+1, "Remove extra or invisible whitespace in the header.")
+				}
+			}
+		}
 		if len(header) > 0 && !strings.HasPrefix(marker, "#") {
+			if globalType < 0 {
+				for i := 1; i < min(len(row), len(header)); i++ {
+					if at(header, i) == "" && at(types, i) == "" && row[i] != "" {
+						issue("missing_header", line, i+1, "Name the column or mark it with #.")
+					}
+				}
+			}
 			if len(row) < len(header) {
 				issue("short_row", line, len(row)+1, "Check missing cells and trailing commas.")
 			}
