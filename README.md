@@ -33,12 +33,14 @@ npm install -D @milesmou/luban
 ```bash
 npx luban info Item
 npx luban get Item 1001 1002
-npx luban get Item --where price=20 --limit 10
-npx luban refs Item 1001
+npx luban get Item --where price=20 --fields id,title --limit 10
+npx luban get Item --count
+npx luban deps Item
+npx luban refs Item 1001 1002
 npx luban -t client -c ts
 ```
 
-最后一条命令会先严格校验全部表，再生成 `Gen/client/ts/schema.ts` 和 `Gen/client/bin/tbitem.bin`。仅校验运行 `npx luban`，导出完整结构运行 `npx luban schema`。
+筛选结果只有编号 1001 的木剑，计数返回 `{"count":2}`。只有这张表时，依赖和两个键的引用列表均为空。最后一条命令会先严格校验全部表，再生成 `Gen/client/ts/schema.ts` 和 `Gen/client/bin/tbitem.bin`。失败时按 stderr 中的 `errors` 定位文件与单元格。仅校验运行 `npx luban`，导出完整结构运行 `npx luban schema`。
 
 ## 支持范围
 

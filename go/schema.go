@@ -118,19 +118,20 @@ func (p *project) readInput(file, abs string) {
 }
 
 type field struct {
-	name, raw, comment string
-	groups             []string
-	col                int
-	typ                *dtype
+	name, raw, comment, path string
+	groups                   []string
+	col                      int
+	typ                      *dtype
 }
 type table struct {
+	indexes                               []tableIndex
 	defaultIndex                          bool
 	name, record, key, mode, out, comment string
 	groups, deps                          []string
 	fields                                []*field
 	s                                     *sheet
 	rows                                  []M
-	keys                                  map[string]int // One-based record positions, zero means absent.
+	keys                                  map[string]bool
 	invalidIndex                          bool
 }
 
@@ -172,7 +173,11 @@ func tags(v string) map[string]string {
 		if started {
 			k, v, _ := strings.Cut(buf.String(), "=")
 			if k != "" {
-				attrs[strings.TrimSpace(k)] = strings.TrimSpace(v)
+				k = strings.TrimSpace(k)
+				if _, exists := attrs[k]; exists {
+					coded("schema", "error.schema.duplicate_attr", "Duplicate attribute "+k)
+				}
+				attrs[k] = strings.TrimSpace(v)
 			}
 		}
 		buf.Reset()
@@ -252,7 +257,15 @@ func (s *sheet) layout() {
 func (s *sheet) fields() []*field {
 	var fields []*field
 	header := map[string]int{}
+	badRow, badCol := 0, 0
+	defer func() {
+		if r := recover(); r != nil {
+			s.addLocation(r, badRow, badCol, nil)
+			panic(r)
+		}
+	}()
 	for i := 0; i < s.start; i++ {
+		badRow = i
 		if i == s.varRow {
 			continue
 		}
@@ -279,6 +292,7 @@ func (s *sheet) fields() []*field {
 		return ""
 	}
 	for j := 1; j < len(s.rows[s.varRow]); j++ {
+		badRow, badCol = s.varRow, j
 		name := s.cell(s.varRow, j)
 		if name == "" || strings.HasPrefix(name, "#") {
 			continue
@@ -297,19 +311,16 @@ func (p *project) addTable(s *sheet, name, record, comment string) {
 	if s == nil || len(s.rows) == 0 {
 		schemaErr("Missing input for %s", name)
 	}
+	defer s.annotate(nil, "")
 	if !qualified(strings.ReplaceAll(name, "-", "_")) {
 		schemaErr("Invalid table %s", name)
 	}
 	if !qualified(strings.ReplaceAll(record, "-", "_")) {
 		schemaErr("Invalid record type %s", record)
 	}
-	for _, t := range p.tables {
-		if t.name == name {
-			schemaErr("Duplicate table %s", name)
-		}
-		if t.record == record {
-			schemaErr("Duplicate record type %s", record)
-		}
+	// Table and record names share the same namespace and stem.
+	if p.byName[name] != nil {
+		schemaErr("Duplicate table %s", name)
 	}
 	s.layout()
 	meta := tags(strings.TrimPrefix(s.cell(s.varRow, 0), "##"))
@@ -335,7 +346,7 @@ func (p *project) addTable(s *sheet, name, record, comment string) {
 		groups:       split(meta["group"]),
 		fields:       fields,
 		s:            s,
-		keys:         map[string]int{},
+		keys:         map[string]bool{},
 		deps:         []string{},
 		rows:         []M{},
 	}
@@ -351,9 +362,14 @@ func (p *project) addTable(s *sheet, name, record, comment string) {
 			t.key = fields[0].name
 		}
 	}
+	if raw, ok := meta["index"]; ok && raw == "" {
+		coded("schema", "error.schema.invalid_index", "Empty index")
+	}
+	p.byName[t.name] = t
 	p.tables = append(p.tables, t)
 }
 func (p *project) schema() {
+	p.byName = make(map[string]*table, len(p.sheets))
 	files := make([]string, 0, len(p.sheets))
 	for k := range p.sheets {
 		files = append(files, k)
@@ -391,27 +407,45 @@ func (p *project) schema() {
 	for _, t := range p.tables {
 		seen := map[string]bool{}
 		for _, f := range t.fields {
-			p.checkGroups(f.groups)
-			if seen[f.name] {
-				coded("schema", "error.def.field.duplicate", "Duplicate field "+t.record+"."+f.name)
-			}
-			if !valid(f.name) {
-				schemaErr("Duplicate or invalid field %s.%s", t.record, f.name)
-			}
-			seen[f.name] = true
-			if f.raw == "" {
-				coded("schema", "error.schema.title_type_missing", "Missing type for "+f.name)
-			}
-			f.typ = p.compileField(t, f)
+			f.path = t.record + "." + f.name
+			p.compileField(t, f, seen)
 		}
+		p.compileIndexes(t)
 	}
 	for _, t := range p.tables {
 		for _, f := range t.fields {
-			f.typ.checkDefinition(nil)
+			func() {
+				defer t.s.annotate(f, "##type")
+				f.typ.checkDefinition(nil)
+				if p.active(f.groups) {
+					p.dependencies(t, f.typ)
+				}
+			}()
 		}
+		slices.Sort(t.deps)
 	}
-	for _, t := range p.tables {
-		for _, key := range strings.FieldsFunc(t.key, func(r rune) bool { return r == '+' || r == '|' }) {
+}
+
+type tableIndex struct {
+	name   string
+	fields []*field
+}
+
+// Parse once so validation, generated methods and record indexing agree.
+func (p *project) compileIndexes(t *table) {
+	if t.key == "" {
+		return
+	}
+	defer t.s.annotate(nil, "")
+	seen := map[string]bool{}
+	for _, name := range strings.Split(t.key, "|") {
+		idx := tableIndex{name: name}
+		keys := map[string]bool{}
+		for _, key := range strings.Split(name, "+") {
+			if key == "" || keys[key] || seen[name] {
+				coded("schema", "error.schema.invalid_index", "Empty or repeated index component in "+t.key)
+			}
+			keys[key] = true
 			f := t.field(key)
 			code := ""
 			switch {
@@ -430,9 +464,10 @@ func (p *project) schema() {
 			if code != "" {
 				coded("schema", "error.def.table."+code, "Invalid index "+t.name+"."+key)
 			}
+			idx.fields = append(idx.fields, f)
 		}
-		p.dependencies(t)
-		slices.Sort(t.deps)
+		seen[name] = true
+		t.indexes = append(t.indexes, idx)
 	}
 }
 func (p *project) find(name string) *table {
@@ -456,19 +491,29 @@ func (p *project) find(name string) *table {
 	}
 	return match[0]
 }
-func (p *project) compileField(t *table, f *field) *dtype {
+func (p *project) compileField(t *table, f *field, seen map[string]bool) {
+	header := "##group"
 	defer func() {
 		if r := recover(); r != nil {
 			if e, ok := r.(M); ok && e["code"] == "error.def.field.invalid_type" {
-				e["file"] = t.s.file
-				e["field"] = f.name
-				e["fieldPath"] = t.record + "." + f.name
-				e["message"] = "Invalid field type " + t.record + "." + f.name + ": " + f.raw
 				e["args"] = []string{t.record, f.name, f.raw}
-				panic(e)
 			}
+			t.s.annotateField(r, f, header)
 			panic(r)
 		}
 	}()
-	return p.parseType(f.raw, ns(t.record))
+	p.checkGroups(f.groups)
+	header = ""
+	if seen[f.name] {
+		coded("schema", "error.def.field.duplicate", "Duplicate field "+f.path)
+	}
+	if !valid(f.name) {
+		schemaErr("Duplicate or invalid field %s", f.path)
+	}
+	seen[f.name] = true
+	header = "##type"
+	if f.raw == "" {
+		coded("schema", "error.schema.title_type_missing", "Missing type for "+f.name)
+	}
+	f.typ = p.parseType(f.raw, ns(t.record))
 }

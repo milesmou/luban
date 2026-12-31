@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -120,6 +121,39 @@ func save(path string, data []byte) {
 	check(closeErr)
 	check(os.Rename(tmp.Name(), path))
 }
+
+// Hash the ordered exported columns and their source cells after CSV/XLSX
+// normalization. Length prefixes distinguish empty cells and embedded delimiters.
+// Only the data format version and inputs affecting this table matter.
+func (p *project) binInput(t *table) string {
+	h := sha256.New()
+	var size [8]byte
+	add := func(value string) {
+		binary.LittleEndian.PutUint64(size[:], uint64(len(value)))
+		h.Write(size[:])
+		h.Write([]byte(value))
+	}
+	columns := make([]*field, 0, len(t.fields))
+	for _, f := range t.fields {
+		if p.active(f.groups) {
+			columns = append(columns, f)
+		}
+	}
+	h.Write(encode([]any{"bin8", len(columns), len(t.rows)}))
+	for _, f := range columns {
+		add(f.raw)
+	}
+	for r := t.s.start; r < len(t.s.rows); r++ {
+		if strings.HasPrefix(t.s.cell(r, 0), "#") || t.s.emptyRecord(r) {
+			continue
+		}
+		for _, f := range columns {
+			add(t.s.value(r, f.col))
+		}
+	}
+	return fmt.Sprintf("%X", h.Sum(nil))
+}
+
 func (p *project) generate(stats M) {
 	dry := p.opt["dryRun"] != nil
 	var ops []plan
@@ -127,17 +161,6 @@ func (p *project) generate(stats M) {
 	var kept []string
 	created, updated, deleted, unchanged, reused := 0, 0, 0, 0, 0
 	var dirs []string
-	fileHashes := map[string]string{}
-	fileHash := func(abs string) string {
-		if h, ok := fileHashes[abs]; ok {
-			return h
-		}
-		b, e := os.ReadFile(abs)
-		check(e)
-		h := hash(b)
-		fileHashes[abs] = h
-		return h
-	}
 	for _, target := range slices.Concat(p.opt["codeTarget"], p.opt["dataTarget"]) {
 		data := target == "bin"
 		key := "outputCodeDir"
@@ -176,7 +199,6 @@ func (p *project) generate(stats M) {
 				coded("cli", "error.cli.invalid_xargs", "Invalid file extension")
 			}
 			validateName(ext)
-			signature := hash(encode([]any{"go7", p.describe(), p.extra, p.groups}))
 			names := map[string]bool{}
 			for _, t := range p.visible() {
 				name := strings.ReplaceAll(t.out, "\\", "/") + "." + ext
@@ -185,7 +207,7 @@ func (p *project) generate(stats M) {
 					fail("output", "Duplicate output %s", name)
 				}
 				names[strings.ToLower(name)] = true
-				input := signature + fileHash(t.s.abs)
+				input := p.binInput(t)
 				next.Inputs[name] = input
 				if old.Inputs[name] == input {
 					if b := existing(filepath.Join(dir, name)); b != nil && hash(b) == old.Files[name] {

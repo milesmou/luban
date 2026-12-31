@@ -1,5 +1,5 @@
 Luban {{VERSION}} (Go: C#, TypeScript, JavaScript, GDScript | xlsx, UTF-8 csv | bin)
-Usage: Luban [list | info <tables...> | get <table> [ids...] | refs <table> <id> | schema] [options]
+Usage: Luban [list | info <tables...> | deps <tables...> | get <table> [ids...] | refs <table> <ids...> | schema] [options]
 
 Quick start:
   luban                       validate all tables, no files written
@@ -12,10 +12,13 @@ Input and inspection:
   -t, --target <name>         target name: all|client|server|<custom> (default: all)
   list                        list tables, input files and keys
   info <tables...>            fields, constraints and table dependencies
+  deps <tables...>            direct dependencies and dependents only
   get <table> [ids...]        query rows in key order; omit keys for table order
   --where field=value         exact scalar match; repeat for AND
   --limit N --offset N        page get results after filtering (zero-based offset)
-  refs <table> <id>           list incoming references to a record
+  --fields id,title           project visible get fields in the requested order
+  --count                     get matching count as {"count":N}, without paging or --fields
+  refs <table> <ids...>       incoming references; multiple keys return groups by input key
   schema                      full schema on stdout, no files written
   Short names are accepted when unique, e.g. luban get Item 1001.
   JSON results go to stdout, failures to stderr.

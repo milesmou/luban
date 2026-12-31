@@ -1,0 +1,51 @@
+name: Check Luban
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache-dependency-path: go/go.sum
+      - name: Verify module, vet, test and fuzz
+        working-directory: go
+        run: |
+          go mod verify
+          go vet ./...
+          go test ./...
+          go test -run '^$' -fuzz '^FuzzDefinition$' -fuzztime=10s
+          go test -run '^$' -bench BenchmarkQuery -benchmem -benchtime=3x
+  consumers:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache-dependency-path: go/go.sum
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Build and test CLI
+        run: |
+          go -C go build -o bin/luban.exe .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m pip install openpyxl==3.1.5
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 go/regression.py go/bin/luban.exe
+      - uses: ./.github/actions/test-consumers
+        with:
+          binary: go/bin/luban.exe

@@ -56,3 +56,44 @@ func (d *dtype) explain(e M, code string) {
 	}
 	e["hint"] = hint
 }
+
+// Add source coordinates at the schema boundary, including transposed globals.
+func (s *sheet) annotate(f *field, header string) {
+	if r := recover(); r != nil {
+		s.annotateField(r, f, header)
+		panic(r)
+	}
+}
+func (s *sheet) annotateField(r any, f *field, header string) {
+	row, col := max(s.varRow, 0), 0
+	if f != nil {
+		col = f.col
+	}
+	if header != "" {
+		for i := 0; i < s.start; i++ {
+			if s.cell(i, 0) == header {
+				row = i
+				break
+			}
+		}
+	}
+	s.addLocation(r, row, col, f)
+}
+func (s *sheet) addLocation(r any, row, col int, f *field) {
+	e, ok := r.(M)
+	if !ok || e["row"] != nil {
+		return
+	}
+	e["file"] = s.file
+	put(e, "sheet", s.name)
+	e["value"] = s.value(row, col)
+	if f != nil {
+		e["field"] = f.name
+		e["fieldPath"] = f.path
+		e["rawType"] = f.raw
+	}
+	if s.vertical {
+		row, col = col, row
+	}
+	e["row"], e["column"] = row+1, col+1
+}

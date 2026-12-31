@@ -32,6 +32,9 @@ func pas(s string) string {
 	}
 	return v
 }
+func indexSuffix(index string) string {
+	return pas(strings.ReplaceAll(index, "+", "_"))
+}
 func camel(s string) string {
 	v := pas(s)
 	if v == "" {
@@ -276,7 +279,7 @@ func (g *generator) jsTable(t *table) {
 		id := fmt.Sprintf("index%d", i)
 		fn := "get"
 		if len(indexes) > 1 {
-			fn += "By" + pas(index)
+			fn += "By" + indexSuffix(index)
 		}
 		if g.ts {
 			g.line("  private readonly %s = new Map<%s,%s>()", id, typ, record)
@@ -327,6 +330,20 @@ func (g *generator) checkNames() {
 	for _, t := range g.visible() {
 		check(t.name, "")
 		check(t.record, "bean_")
+		if len(t.indexes) > 1 {
+			methods := map[string]bool{}
+			for _, idx := range t.indexes {
+				name := indexSuffix(idx.name)
+				if g.lang == "gd" {
+					name = strings.ReplaceAll(idx.name, "+", "_")
+				}
+				if methods[name] {
+					defer t.s.annotate(nil, "")
+					coded("codegen", "error.codegen.index_name_conflict", "Duplicate generated index method in "+t.name+": "+name)
+				}
+				methods[name] = true
+			}
+		}
 		seen := map[string]string{}
 		for _, f := range t.fields {
 			n := g.fieldName(f.name)

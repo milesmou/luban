@@ -108,7 +108,7 @@ func (p *project) inspect() any {
 	switch p.action {
 	case "get", "refs":
 		return p.query(t)
-	case "info":
+	case "info", "deps":
 		if len(p.args) == 0 {
 			return p.info(t)
 		}
@@ -130,6 +130,9 @@ func (p *project) info(t *table) M {
 		}
 	}
 	slices.Sort(users)
+	if p.action == "deps" {
+		return M{"name": t.name, "dependencies": t.deps, "dependents": users}
+	}
 	for _, f := range t.fields {
 		fields[f.name] = f.raw
 		m := M{}

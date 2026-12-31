@@ -38,6 +38,7 @@ def setup():
 """)
     write("Data/Global.csv", "##global,##type,##,\ntarget,int#ref=battle.TbTarget,目标,1\norigin,vec3,原点,1:2:3\n")
     write("Data/Zone.csv", "##list#index=id|code,id,code\n##type,int,string\n,1,east\n")
+    write("Data/Rank.csv", "##list#index=id|stage+stars,id,stage,stars\n##type,int,int,int\n,9,2,3\n")
     write("Data/Score.csv", "##list#index=uid+stage,uid,stage,points\n##type,int,int,int\n,1,2,99\n")
     run(exe, "-c", "cs", "ts", "js", "gd", "--fieldNaming", "language")
     run(exe, "-c", "cs", "--fieldNaming", "language", "-x", "cs.vector=unity", "cs.outputFile=UnitySchema.cs", "outputCodeDir=Gen/unity/cs")
@@ -70,7 +71,7 @@ if (nested.Grid[1][1] != 4 || nested.Groups["b"][0] != 3 || nested.Pairs[0]["a"]
     throw new Exception("nested container mismatch");
 cfg.battle.TTarget target = tables.TbTarget.Get(2);
 if (row.Items[1] != 2 || !row.SetItems.Contains(2) || row.ByName["hey"] != 2 || target.Tag != "Hey" ||
-    tables.TbZone.GetByCode("east").Id != 1 || tables.TbScore.Get(1, 2).Points != 99 ||
+    tables.TbRank.GetByStageStars(2, 3).Id != 9 || tables.TbZone.GetByCode("east").Id != 1 || tables.TbScore.Get(1, 2).Points != 99 ||
     tables.TbTarget.Get(tables.TbGlobal.Target).Tag != "Hi")
     throw new Exception("consumer API mismatch");
 if (!tables.Unload("TbTarget") || !tables.IsLoaded("TbOther")) throw new Exception("unexpected cascade unload");
@@ -122,7 +123,7 @@ export function api(t: Tables) {
     const pos: Vector2 = t.TbScalar.get(1)!.pos
     const quality: "COMMON" | "RARE" = t.TbScalar.get(1)!.quality
     const ids: Set<number> = t.TbOther.get(1)!.setItems
-    return [target, origin, pos, quality, ids, t.TbZone.getByCode("east"), t.TbScore.get(1, 2)]
+    return [target, origin, pos, quality, ids, t.TbZone.getByCode("east"), t.TbScore.get(1, 2), t.TbRank.getByStageStars(2, 3)]
 }
 """)
     run(shutil.which("tsc.cmd") or "tsc", "--strict", "--target", "ES2017", "--lib", "ES2017",
@@ -155,6 +156,7 @@ for (const lang of ["js","ts"]) {
     assert(tables.TbOther.get(1).setItems.has(2));
     assert.equal(tables.TbOther.get(1).byName.get("hey"), 2);
     assert.equal(tables.TbZone.getByCode("east").id, 1);
+    assert.equal(tables.TbRank.getByStageStars(2, 3).id, 9);
     assert.equal(tables.TbScore.get(1, 2).points, 99);
 }
 """)
@@ -172,6 +174,7 @@ func _initialize():
     assert(tables.tbTarget.get_item(1) is SchemaFile.BattleTTarget)
     assert(tables.tbZone.get_item_by_code("east").id == 1)
     assert(tables.tbZone.get_id_data_map()[1].code == "east")
+    assert(tables.tbRank.get_item_by_stage_stars(2, 3).id == 9)
     assert(tables.tbScore.get_item(1, 2).points == 99)
     var first = tables.tbScalar.get_item(1)
     var second = tables.tbScalar.get_item(2)

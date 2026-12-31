@@ -15,7 +15,7 @@ import (
 //go:embed help.txt
 var help string
 
-var version = "1.0.9"
+var version = "1.0.10"
 
 var (
 	identifier = regexp.MustCompile("^[a-zA-Z_][a-zA-Z_0-9]*$")
@@ -39,7 +39,9 @@ type project struct {
 	groups                                     []string
 	sheets                                     map[string]*sheet
 	tables                                     []*table
-	checks                                     []func()
+	checks                                     []refCheck
+	keep                                       func(*table, M) bool
+	byName                                     map[string]*table
 }
 
 func (o options) val(k, d string) string {
@@ -131,7 +133,7 @@ func parse(args []string) *project {
 		}
 		multi := false
 		switch k {
-		case "help", "version", "dryRun":
+		case "help", "version", "dryRun", "count":
 			if eq {
 				cli("Unexpected value for --%s", k)
 			}
@@ -139,7 +141,7 @@ func parse(args []string) *project {
 			continue
 		case "codeTarget", "dataTarget", "xargs":
 			multi = true
-		case "dataDir", "target", "manager", "fieldNaming", "topModule", "limit", "offset", "where":
+		case "dataDir", "target", "manager", "fieldNaming", "topModule", "limit", "offset", "where", "fields":
 		default:
 			cli("Unknown option: %s", args[i])
 		}
@@ -170,9 +172,9 @@ func parse(args []string) *project {
 			if len(pos) != 1 {
 				cli("Unexpected argument")
 			}
-		case "info", "get", "refs":
-			if len(pos) < 2 || p.action == "refs" && len(pos) != 3 {
-				cli("Expected table name and record key for refs, or table name for info/get")
+		case "info", "get", "refs", "deps":
+			if len(pos) < 2 || p.action == "refs" && len(pos) < 3 {
+				cli("Expected table name and record key for refs, or table name for info/get/deps")
 			}
 			p.name = pos[1]
 			p.args = pos[2:]

@@ -84,6 +84,20 @@ def check_agent(exe):
         failure("get", "Item", "--offset", "x")
         failure("info", "Item", "--limit", "1")
         failure("refs", "Item")
+        assert call("deps", "Shop") == {k:shop[k] for k in ("name", "dependencies", "dependents")}
+        assert call("deps", "Item", "Shop") == [call("deps", "Item"), call("deps", "Shop")]
+        failure("deps")
+        assert call("get", "Item", "--fields", "title,id", "--where", "quality=COMMON") == [{"title":"\u6728\u5251","id":1001}]
+        assert call("get", "Item", "1002", "1001", "--fields", "id", "--offset", "1") == [{"id":1001}]
+        assert call("get", "Item", "--count") == {"count":2}
+        assert call("get", "Item", "--count", "--where", "quality=RARE") == {"count":1}
+        assert call("get", "Item", "1002", "1002", "9999", "--count") == {"count":2}
+        assert call("get", "Item", "--where", "id=0", "--count") == {"count":0}
+        for arg in ("price", "unknown", "id,id", "id,"):
+            assert failure("get", "Item", "-t", "client", "--fields", arg)["code"]=="error.cli.invalid_projection"
+        for args in [("info", "Item", "--count"), ("list", "--fields", "id"),
+                     ("get","Item","--count","--limit","1"), ("get","Item","--count","--fields","id")]:
+            assert failure(*args)["category"]=="cli"
         failure("info", "Item", "Missing")
         assert failure("info", "Itme")["table"] == "Itme"
         write("Inventory", '##var,id,items,by_key\n##type,int,list<int#ref=TbItem>,map<string:int#ref=TbItem>\n,9,1001|1002,a:1001\n')
@@ -93,6 +107,27 @@ def check_agent(exe):
                 ("TbInventory", 9, "items[0]"), ("TbInventory", 9, "by_key[0].value")} <= hits, refs
         assert any(r["table"] == "TbBundleReward" and r["record"] == 1 and r["field"] == "item_id" for r in refs)
         assert call("refs", "Item", "0") == []
+        assert call("refs", "Item", "1002", "0", "1001") == [
+            {"key":"1002","references":call("refs","Item","1002")},
+            {"key":"0","references":[]},{"key":"1001","references":refs}]
+        write("Probe", "##var,id,loot\n##type,int,map<string:list<int>#sep=;>\n,1,a:1;2\n,2,b:3;x\n")
+        for args in [("--limit","1"), ("--count",), ("1","--fields","id")]:
+            err=failure("get","Probe",*args)
+            assert err["fieldPath"]=="{TProbe}.loot[0].value[1]" and err["elementValue"]=="x" and err["value"]=="b:3;x",err
+        write("Probe","##global,##type,\nlimit,int,3\nname,int#ref=TbUnknown,1\n")
+        err=failure("info","Probe")
+        assert (err["file"],err["row"],err["column"],err["rawType"])==("Probe.csv",3,2,"int#ref=TbUnknown"),err
+        (data/"Probe.csv").unlink()
+        book=Workbook()
+        sheet=book.active
+        sheet.title="BadSheet"
+        sheet.append(["##var","id","rate"])
+        sheet.append(["##type","int","int??"])
+        book.save(data/"Bad.xlsx")
+        book.close()
+        err=failure("list")
+        assert (err["file"],err["sheet"],err["row"],err["column"],err["rawType"])==("Bad.xlsx","BadSheet",2,3,"int??"),err
+        (data/"Bad.xlsx").unlink()
         for option in ["--listTables", "--describe", "--query", "--id",
                        "-v", "--verbose", "-i", "--includeTag", "-e", "--excludeTag",
                        "-g", "--group", "-o", "--outputTable", "--defineGroup", "--dataVersion", "--variant"]:

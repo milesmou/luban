@@ -44,6 +44,14 @@ func (p *project) checkExtras() {
 	}
 }
 func (p *project) parseFilters() {
+	if p.opt["count"] != nil || p.opt["fields"] != nil {
+		if p.action != "get" {
+			cli("--count and --fields require get")
+		}
+		if p.opt["count"] != nil && (p.opt["fields"] != nil || p.opt["limit"] != nil || p.opt["offset"] != nil) {
+			cli("--count cannot be combined with --fields, --limit or --offset")
+		}
+	}
 	for _, k := range []string{"limit", "offset", "where"} {
 		a := p.opt[k]
 		if len(a) == 0 {

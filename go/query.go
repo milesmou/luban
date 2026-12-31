@@ -10,10 +10,6 @@ import (
 )
 
 func (p *project) query(t *table) any {
-	byName := map[string]*table{}
-	for _, u := range p.tables {
-		byName[u.name] = u
-	}
 	needed := map[*table]bool{}
 	var include func(*table)
 	include = func(u *table) {
@@ -22,7 +18,7 @@ func (p *project) query(t *table) any {
 		}
 		needed[u] = true
 		for _, name := range u.deps {
-			include(byName[name])
+			include(p.byName[name])
 		}
 	}
 	include(t)
@@ -35,7 +31,7 @@ func (p *project) query(t *table) any {
 			}
 		}
 		p.validate(needed)
-		return p.references(t, sources, p.args[0])
+		return p.references(t, sources)
 	}
 	if len(p.args) > 0 && t.field(t.key) == nil {
 		cli("get by ID requires a single primary key")
@@ -49,33 +45,71 @@ func (p *project) query(t *table) any {
 			cli("Filter requires a scalar field: %s", key)
 		}
 	}
+	fields := t.fields
+	if p.opt["fields"] != nil {
+		fields = nil
+		seen := map[string]bool{}
+		for _, list := range p.opt["fields"] {
+			for _, name := range strings.Split(list, ",") {
+				f := t.field(name)
+				if f == nil || !p.active(f.groups) || seen[name] {
+					panic(M{"category": "cli", "code": "error.cli.invalid_projection", "field": name, "message": "Unknown, hidden or duplicate field: " + name})
+				}
+				seen[name] = true
+				fields = append(fields, f)
+			}
+		}
+	}
+	// Keep only matching rows, but validate every record and dependency.
+	requested := map[string]bool{}
+	for _, arg := range p.args {
+		requested[lookupKey(t, arg)] = true
+	}
+	found := map[string]M{}
+	countOnly := p.opt["count"] != nil
+	matches := 0
+	p.keep = func(u *table, row M) bool {
+		if u != t {
+			return false
+		}
+		if len(requested) == 0 && p.limit >= 0 && len(t.rows) >= p.limit {
+			return false
+		}
+		var id string
+		if len(requested) > 0 {
+			id = keyText(row[t.key])
+			if !requested[id] {
+				return false
+			}
+		}
+		for field, want := range p.filters {
+			v := row[field]
+			if v == nil && want != "null" || v != nil && keyText(v) != want {
+				return false
+			}
+		}
+		if len(requested) > 0 {
+			found[id] = row
+			return true
+		}
+		matches++
+		return !countOnly && matches > p.offset
+	}
 	p.validate(needed)
 	rows := t.rows
-	if len(p.args) > 0 {
+	if len(requested) > 0 {
 		rows = nil
-		for _, id := range p.args {
-			if n := t.keys[t.key+"="+id]; n != 0 {
-				rows = append(rows, t.rows[n-1])
-			}
-		}
-	}
-	if len(p.filters) > 0 {
-		var matched []M
-	outer:
-		for _, row := range rows {
-			for field, want := range p.filters {
-				v := row[field]
-				if v == nil && want != "null" || v != nil && fmt.Sprint(v) != want {
-					continue outer
+		for _, arg := range p.args {
+			if row, ok := found[lookupKey(t, arg)]; ok {
+				matches++
+				if !countOnly && matches > p.offset && (p.limit < 0 || len(rows) < p.limit) {
+					rows = append(rows, row)
 				}
 			}
-			matched = append(matched, row)
 		}
-		rows = matched
 	}
-	rows = rows[min(p.offset, len(rows)):]
-	if p.limit >= 0 && p.limit < len(rows) {
-		rows = rows[:p.limit]
+	if countOnly {
+		return M{"count": matches}
 	}
 	var w bytes.Buffer
 	w.WriteByte('[')
@@ -83,14 +117,17 @@ func (p *project) query(t *table) any {
 		if i > 0 {
 			w.WriteByte(',')
 		}
-		p.queryRow(&w, t, row)
+		p.queryRow(&w, fields, row)
 	}
 	w.WriteByte(']')
 	return json.RawMessage(w.Bytes())
 }
 
-func (p *project) references(target *table, sources []*table, id string) []M {
-	hits := []M{}
+func (p *project) references(target *table, sources []*table) []M {
+	hits := map[string][]M{}
+	for _, arg := range p.args {
+		hits[lookupKey(target, arg)] = []M{}
+	}
 	for _, source := range sources {
 		for i, row := range source.rows {
 			var walk func(*dtype, any, string)
@@ -98,7 +135,11 @@ func (p *project) references(target *table, sources []*table, id string) []M {
 				if v == nil {
 					return
 				}
-				if d.target == target && fmt.Sprint(v) == id && !(isDefault(v) && strings.HasSuffix(d.attrs["ref"], "?")) && d.referenceExists(id) {
+				if d.target == target && !(isDefault(v) && strings.HasSuffix(d.attrs["ref"], "?")) {
+					id := keyText(v)
+					if _, ok := hits[id]; !ok {
+						return
+					}
 					hit := M{"table": source.name, "field": path}
 					if key, ok := row[source.key]; ok {
 						hit["id"] = key
@@ -108,7 +149,7 @@ func (p *project) references(target *table, sources []*table, id string) []M {
 					if d.refIndex != "" {
 						hit["index"] = d.refIndex
 					}
-					hits = append(hits, hit)
+					hits[id] = append(hits[id], hit)
 				}
 				if len(d.args) > 0 {
 					for n, elem := range v.([]any) {
@@ -130,13 +171,20 @@ func (p *project) references(target *table, sources []*table, id string) []M {
 			}
 		}
 	}
-	return hits
+	if len(p.args) == 1 {
+		return hits[lookupKey(target, p.args[0])]
+	}
+	results := make([]M, 0, len(p.args))
+	for _, arg := range p.args {
+		results = append(results, M{"key": arg, "references": hits[lookupKey(target, arg)]})
+	}
+	return results
 }
 
-func (p *project) queryRow(w *bytes.Buffer, t *table, m M) {
+func (p *project) queryRow(w *bytes.Buffer, fields []*field, m M) {
 	w.WriteByte('{')
 	comma := false
-	for _, f := range t.fields {
+	for _, f := range fields {
 		if m[f.name] == nil || !p.active(f.groups) {
 			continue
 		}

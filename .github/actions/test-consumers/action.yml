@@ -1,0 +1,34 @@
+name: Test generated consumers
+description: Compile and execute all four generated APIs on Windows
+inputs:
+  binary:
+    description: Path to the built Windows executable
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: '10.0.x'
+    - uses: actions/setup-node@v6
+      with:
+        node-version: 24
+    - name: Install TypeScript and Godot
+      shell: pwsh
+      run: |
+        npm install --global typescript@5.9.3
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        $zip = Join-Path $env:RUNNER_TEMP godot.zip
+        $dir = Join-Path $env:RUNNER_TEMP godot
+        Invoke-WebRequest 'https://github.com/godotengine/godot/releases/download/4.5.1-stable/Godot_v4.5.1-stable_win64.exe.zip' -OutFile $zip -MaximumRetryCount 3
+        if ((Get-FileHash $zip).Hash -ne 'defccc78669e644861b4247626b01ae362cd9f23975edf19c8bfd2eb1f6a1783') { throw 'Invalid Godot archive' }
+        Expand-Archive -LiteralPath $zip -DestinationPath $dir
+        "GODOT=$dir/Godot_v4.5.1-stable_win64.exe" >> $env:GITHUB_ENV
+    - name: Exercise .NET, Unity stubs, Node, TypeScript and Godot
+      shell: pwsh
+      env:
+        BINARY: ${{ inputs.binary }}
+      run: |
+        python -B -X utf8 tests/scripts/generated_api.py $env:BINARY
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        python -B -X utf8 tests/scripts/lazy_tables.py $env:BINARY

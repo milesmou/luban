@@ -84,6 +84,9 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m pip install openpyxl==3.1.5
           python -B -X utf8 go/regression.py dist/luban.exe
+      - uses: ./.github/actions/test-consumers
+        with:
+          binary: dist/luban.exe
 
   release:
     name: Publish GitHub Release

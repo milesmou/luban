@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -22,15 +21,16 @@ type vec3 struct {
 }
 
 type dtype struct {
-	pattern  *regexp.Regexp
-	allowed  map[any]bool
-	bounds   *interval
-	refIndex string
-	kind     string
-	nullable bool
-	attrs    map[string]string
-	args     []*dtype
-	target   *table
+	validators []string
+	pattern    *regexp.Regexp
+	allowed    map[any]bool
+	bounds     *interval
+	refIndex   string
+	kind       string
+	nullable   bool
+	attrs      map[string]string
+	args       []*dtype
+	target     *table
 }
 
 func (d *dtype) sep() string {
@@ -96,6 +96,9 @@ func (p *project) parseType(raw, space string) *dtype {
 		}
 		d = &dtype{kind: base, attrs: tags("x" + rest)}
 		if suffix == "!" {
+			if _, dup := d.attrs["not-default"]; dup {
+				coded("schema", "error.schema.duplicate_attr", "Duplicate attribute not-default")
+			}
 			d.attrs["not-default"] = "1"
 		}
 		if base == "map" {
@@ -149,9 +152,15 @@ func (p *project) parseType(raw, space string) *dtype {
 		name = strings.TrimSpace(name)
 		d = &dtype{attrs: tags(raw), nullable: strings.HasSuffix(name, "?")}
 		if strings.HasSuffix(name, "!") {
+			if _, dup := d.attrs["not-default"]; dup {
+				coded("schema", "error.schema.duplicate_attr", "Duplicate attribute not-default")
+			}
 			d.attrs["not-default"] = "1"
 		}
 		d.kind = strings.TrimRight(name, "?!")
+		if len(name)-len(d.kind) > 1 {
+			coded("schema", "error.def.field.invalid_type", "Invalid type suffix "+name)
+		}
 		switch d.kind {
 		case "bool", "int", "long", "float", "double", "string", "datetime", "vec2", "vec3":
 		default:
@@ -168,11 +177,11 @@ func (p *project) parseType(raw, space string) *dtype {
 			d.refIndex = index
 			name = n
 		}
-		for _, t := range p.tables {
-			if t.name == name || t.name == join(space, name) {
-				d.target = t
-				break
-			}
+		if !strings.Contains(name, ".") {
+			d.target = p.byName[join(space, name)]
+		}
+		if d.target == nil {
+			d.target = p.byName[name]
 		}
 		if d.target == nil {
 			coded("validation", "error.validator.ref.missing", "Reference table not found: "+name)
@@ -180,23 +189,15 @@ func (p *project) parseType(raw, space string) *dtype {
 	}
 	return d
 }
-func (p *project) dependencies(t *table) {
-	var visit func(*dtype)
-	visit = func(d *dtype) {
-		if d.target != nil {
-			if p.active(t.groups) && !p.active(d.target.groups) {
-				coded("validation", "error.validator.ref.not_exported", d.target.name+" is not exported")
-			}
-			t.deps = unique(t.deps, d.target.name)
+func (p *project) dependencies(t *table, d *dtype) {
+	if d.target != nil {
+		if p.active(t.groups) && !p.active(d.target.groups) {
+			coded("validation", "error.validator.ref.not_exported", d.target.name+" is not exported")
 		}
-		for _, arg := range d.args {
-			visit(arg)
-		}
+		t.deps = unique(t.deps, d.target.name)
 	}
-	for _, f := range t.fields {
-		if p.active(f.groups) {
-			visit(f.typ)
-		}
+	for _, a := range d.args {
+		p.dependencies(t, a)
 	}
 }
 
@@ -219,7 +220,10 @@ func (l location) err(cat, code, msg string) {
 		if code == "duplicate_key" {
 			l.path = l.t.name + suffix
 		} else if l.field != "" {
-			l.path = "{" + l.t.record + "}." + l.field
+			l.path = "{" + l.t.record + "}" + suffix
+			if suffix != "."+l.field {
+				e["elementValue"] = l.raw
+			}
 			l.raw = l.t.s.cell(l.r, l.c)
 		}
 	}
@@ -264,46 +268,80 @@ func (d *dtype) referenceExists(value string) bool {
 		return true
 	}
 	if d.refIndex == "" {
-		return d.target.keys[d.target.key+"="+value] != 0
+		return d.target.keys[d.target.key+"="+value]
 	}
-	return d.target.keys[d.refIndex+"="+value] != 0
+	return d.target.keys[d.refIndex+"="+value]
 }
-func (p *project) verify(d *dtype, l location, v any) {
-	if v != nil && len(d.attrs) > 0 {
-		l.typ = d
-		p.checks = append(p.checks, func() { p.validateValue(d, l, v) })
+
+// Only references depend on rows that may not have been read yet.
+type refCheck struct {
+	loc   location
+	value string
+}
+
+func keyText(v any) string {
+	switch x := v.(type) {
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case string:
+		return x
+	case bool:
+		return strconv.FormatBool(x)
+	case float32:
+		if x == 0 {
+			return "0"
+		}
+	case float64:
+		if x == 0 {
+			return "0"
+		}
 	}
+	return fmt.Sprint(v)
+}
+func lookupKey(t *table, arg string) string {
+	if arg == "-0" {
+		if f := t.field(t.key); f != nil && (f.typ.kind == "float" || f.typ.kind == "double") {
+			return "0"
+		}
+	}
+	return arg
 }
 func isDefault(v any) bool {
+	if items, ok := v.([]any); ok {
+		return len(items) == 0
+	}
 	return v == int64(0) || v == float64(0) || v == float32(0) || v == false || v == "" || v == vec2{} || v == vec3{}
 }
-func (p *project) validateValue(d *dtype, l location, v any) {
+func (p *project) verify(d *dtype, l location, v any) {
 	if v == nil {
 		return
 	}
-	value := fmt.Sprint(v)
-	zero := isDefault(v)
-	for _, k := range slices.Sorted(maps.Keys(d.attrs)) {
+	if d.target != nil && !(strings.HasSuffix(d.attrs["ref"], "?") && isDefault(v)) {
+		p.checks = append(p.checks, refCheck{l, keyText(v)})
+	}
+	for _, k := range d.validators {
 		a := d.attrs[k]
 		ok := true
 		switch k {
-		case "ref":
-			if !zero || !strings.HasSuffix(a, "?") {
-				if !d.referenceExists(value) {
-					l.err("validation", "ref", d.target.name)
-				}
-			}
 		case "range":
-			n, e := strconv.ParseFloat(value, 64)
-			ok = e == nil && d.bounds.contains(n)
+			switch n := v.(type) {
+			case int64:
+				ok = d.bounds.contains(float64(n))
+			case float64:
+				ok = d.bounds.contains(n)
+			case float32:
+				// Preserve decimal boundary semantics for float32.
+				x, _ := strconv.ParseFloat(strconv.FormatFloat(float64(n), 'g', -1, 32), 64)
+				ok = d.bounds.contains(x)
+			}
 		case "size":
 			ok = d.bounds.contains(float64(len(v.([]any))))
 		case "not-default":
-			ok = !zero
+			ok = !isDefault(v)
 		case "set":
 			ok = d.allowed[v]
 		case "regex":
-			ok = d.pattern.MatchString(value)
+			ok = d.pattern.MatchString(v.(string))
 		}
 		if !ok {
 			if a, yes := v.([]any); yes {
@@ -313,7 +351,7 @@ func (p *project) validateValue(d *dtype, l location, v any) {
 				}
 				l.raw = "[" + strings.Join(parts, ",") + "]"
 			}
-			l.err("validation", k, fmt.Sprintf("%s: %s failed %s=%s", l.path, value, k, a))
+			l.err("validation", k, fmt.Sprintf("%s: %s failed %s=%s", l.path, v, k, a))
 		}
 	}
 }
@@ -340,6 +378,8 @@ func (p *project) read(d *dtype, l location) any {
 			if d.kind == "map" {
 				kRaw, vRaw, ok := strings.Cut(part, ":")
 				if !ok {
+					l.path += fmt.Sprintf("[%d]", len(a))
+					l.raw = part
 					l.err("data", "map", "Expected key:value entry in map")
 				}
 				subK := l
@@ -349,21 +389,21 @@ func (p *project) read(d *dtype, l location) any {
 				subV.raw = strings.TrimSpace(vRaw)
 				subV.path += fmt.Sprintf("[%d].value", len(a))
 				kv := []any{p.read(d.args[0], subK), p.read(d.args[1], subV)}
-				key := fmt.Sprint(kv[0])
+				key := keyText(kv[0])
 				if seen[key] {
-					l.err("data", "parse_failed", "Duplicate key "+key)
+					subK.err("data", "parse_failed", "Duplicate key "+key)
 				}
 				seen[key] = true
 				a = append(a, kv)
 			} else {
 				sub := l
 				sub.raw = strings.TrimSpace(part)
-				sub.path += fmt.Sprintf("[%d]", len(a))
+				sub.path += "[" + strconv.Itoa(len(a)) + "]"
 				item := p.read(d.args[0], sub)
 				if d.kind == "set" {
-					key := fmt.Sprint(item)
+					key := keyText(item)
 					if seen[key] {
-						l.err("data", "parse_failed", "Duplicate key "+key)
+						sub.err("data", "parse_failed", "Duplicate key "+key)
 					}
 					seen[key] = true
 				}
@@ -448,7 +488,12 @@ func (p *project) read(d *dtype, l location) any {
 	if err != nil {
 		l.err("data", "parse_failed", err.Error())
 	}
-	p.verify(d, l, v)
+	if len(d.validators) > 0 {
+		// A constraint failure should not hide other invalid elements in this cell.
+		p.capture(func() { p.verify(d, l, v) })
+	} else if d.target != nil {
+		p.verify(d, l, v)
+	}
 	return v
 }
 
@@ -476,6 +521,9 @@ func (p *project) validate(needed map[*table]bool) int {
 		}
 		s := t.s
 		s.loadRows(books)
+		rowCount := 0
+		var m M
+		retain := p.action == "refs" || p.opt["dataTarget"] != nil
 		for r := s.start; r < len(s.rows); r++ {
 			marker := s.cell(r, 0)
 			if strings.HasPrefix(marker, "#") || s.emptyRecord(r) {
@@ -487,13 +535,17 @@ func (p *project) validate(needed map[*table]bool) int {
 				})
 				continue
 			}
-			m := M{}
+			if m == nil {
+				m = make(M, len(t.fields))
+			} else {
+				clear(m)
+			}
 			for _, f := range t.fields {
 				if needed != nil && !p.active(f.groups) {
 					continue
 				}
 				before := len(p.checks)
-				l := location{t, r, f.col, t.record + "." + f.name, f.name, s.value(r, f.col), f.typ}
+				l := location{t, r, f.col, f.path, f.name, s.value(r, f.col), f.typ}
 				if !p.capture(func() { m[f.name] = p.read(f.typ, l) }) {
 					p.checks = p.checks[:before]
 					if t.mode == "one" {
@@ -501,49 +553,60 @@ func (p *project) validate(needed map[*table]bool) int {
 					}
 				}
 			}
-			for _, index := range split(t.key) {
-				var values []any
-				keys := strings.Split(index, "+")
-				for _, k := range keys {
-					v, ok := m[k]
-					if !ok {
-						t.invalidIndex = true
-						break
-					}
-					values = append(values, v)
-				}
-				if len(values) != len(keys) {
+			rowCount++
+			for _, idx := range t.indexes {
+				id, ok := idx.key(m)
+				if !ok {
+					t.invalidIndex = true
 					continue
 				}
-				var id string
-				if len(values) == 1 {
-					id = index + "=" + fmt.Sprint(values[0])
-				} else {
-					id = index + "=" + string(encode(values))
-				}
-				if t.keys[id] != 0 {
-					f := t.field(keys[0])
+				if t.keys[id] {
+					f := idx.fields[0]
 					p.capture(func() {
-						location{t, r, f.col, t.record + "." + f.name, f.name, s.value(r, f.col), f.typ}.err("data", "duplicate_key", "Duplicate key "+id)
+						location{t, r, f.col, f.path, f.name, s.value(r, f.col), f.typ}.err("data", "duplicate_key", "Duplicate key "+id)
 					})
 				}
-				t.keys[id] = len(t.rows) + 1
+				t.keys[id] = true
 			}
-			t.rows = append(t.rows, m)
+			if retain || p.keep != nil && p.keep(t, m) {
+				t.rows = append(t.rows, m)
+				m = nil
+			}
 			count++
 		}
-		if t.mode == "one" && len(t.rows) != 1 {
+		if t.mode == "one" && rowCount != 1 {
 			t.invalidIndex = true
 			p.capture(func() { coded("data", "error.data.singleton_count", t.name+" table mode=one, but size != 1") })
 		}
 	}
 	for _, test := range p.checks {
-		p.capture(test)
+		if !test.loc.typ.referenceExists(test.value) {
+			p.capture(func() { test.loc.err("validation", "ref", test.loc.typ.target.name) })
+		}
 	}
 	if len(p.issues) > 0 {
 		panic(M{"version": 1, "ok": false, "exitCode": 1, "errors": p.issues, "tables": len(p.tables), "records": count})
 	}
 	return count
+}
+
+func (idx tableIndex) key(row M) (string, bool) {
+	if len(idx.fields) == 1 {
+		value, ok := row[idx.name]
+		return idx.name + "=" + keyText(value), ok
+	}
+	values := make([]any, len(idx.fields))
+	for i, f := range idx.fields {
+		v, ok := row[f.name]
+		if !ok {
+			return "", false
+		}
+		if (f.typ.kind == "float" || f.typ.kind == "double") && isDefault(v) {
+			v = 0
+		}
+		values[i] = v
+	}
+	return idx.name + "=" + string(encode(values)), true
 }
 
 func compilePattern(s string) *regexp.Regexp {

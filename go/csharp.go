@@ -163,7 +163,7 @@ func (g *generator) csTable(t *table) {
 		if t.mode == "map" {
 			fn += "OrDefault"
 		} else if len(indexes) > 1 {
-			fn += "By" + pas(index)
+			fn += "By" + indexSuffix(index)
 		}
 		g.line("    public %s %s(%s) => %s.TryGetValue(%s, out var v) ? v : default;", record, fn, strings.Join(args, ","), id, tuple(keys))
 	}
