@@ -1,5 +1,6 @@
 """Black-box checks for Agent commands, data isolation and output safety."""
 import json
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -38,8 +39,11 @@ def check_agent(exe):
             (data / (name + ".csv")).write_text(text, encoding="utf8")
 
         usage = subprocess.run([exe, "--help"], cwd=root, capture_output=True, check=True).stderr
-        for flag in (b"--out", b"--codeOnly", b"--codeDir", b"--binDir", b"--checkExcel"):
-            assert flag in usage
+        manual = (Path(__file__).resolve().parents[1] / "docs/Agent使用说明文档.md").read_bytes()
+        for flag in re.findall(rb"^  (?:-\w, )?(--\w+)", usage, re.M):
+            assert flag in manual, flag
+        for flag in (b"--file", b"--ext", b"--unity", b"--noClean", b"format"):
+            assert flag in usage and flag in manual, flag
         assert b"{{OPTIONS}}" not in usage and b"{{VERSION}}" not in usage
         # Validate the CSV examples shipped with the ZIP and npm package.
         examples = Path(__file__).resolve().parents[1] / "_examples"
@@ -77,7 +81,18 @@ def check_agent(exe):
         assert failure(*audit)["code"] == "error.excel.encoding"
         audit_file.write_text("##var,id\n##type,string\n" + ",001\n" * 51, encoding="utf-8-sig")
         report = call(*audit, error=True)
+        assert report["errorCount"] == 1 and "truncated" not in report
+        group = report["errors"][0]
+        assert group["severity"] == "warning" and group["count"] == 51
+        assert group["field"] == "id" and group["sampleRows"] == [3, 4, 5]
+        audit_file.write_text("##var," + ",".join(f"f{i}" for i in range(51)) + "\n##type" +
+                              ",string" * 51 + "\n" + ",001" * 51 + "\n,=1+2\n", encoding="utf-8-sig")
+        report = call(*audit, error=True)
         assert report["errorCount"] == 50 and report["truncated"]
+        assert report["errors"][0]["severity"] == "high" and report["errors"][0]["row"] == 4
+        audit_file.write_text("##var,id,\n##type,int,string\n,1\n,2,x,y\n", encoding="utf-8-sig")
+        assert {e["code"] for e in call(*audit, error=True)["errors"]} == {
+            "error.excel.extra_column", "error.excel.short_row", "error.excel.missing_header"}
         audit_file.write_text("##var,id,pos,items\n##type,int,vec2,map<int:int>\n,-1,-3;2,1=2|3=4\n",
                               encoding="utf-8-sig", newline="\r\n")
         assert call(*audit)["csvFiles"] == 1
@@ -103,6 +118,8 @@ def check_agent(exe):
         assert all((root / "Separate" / path).is_file() for path in ("ts/schema.ts", "cs/Schema.cs", "bin/tbtest.bin"))
         assert call(*custom, "-x", "outputCodeDir=Only", "--dryRun")["created"] == 1
         assert not (root / "Gen").exists()
+
+        check_csv_and_outputs(root, call, failure)
 
         # Follow the standalone first-table walkthrough with the actual CSV
         # from the manual. Commands are fixed here, never executed from Markdown.
@@ -323,7 +340,7 @@ def check_agent(exe):
         names.mkdir()
         source = names / "Entry.csv"
         source.write_text("##var,item_id,maxHTTPCount\n##type,int,int\n,1,2\n", encoding="utf8")
-        targets = ["--dataDir", "Names", "-t", "names", "-c", "cs", "ts", "js", "gd"]
+        targets = ["--dataDir", "Names", "--out", "Gen/names", "-c", "cs", "ts", "js", "gd"]
         output = root / "Gen/names"
         for flags, key, field in [
             ([], "item_id", "maxHTTPCount"),
@@ -347,3 +364,68 @@ def check_agent(exe):
             source.write_text(f"##var,item_id,{field}\n##type,int,int\n,1,2\n", encoding="utf8")
             assert failure(*targets, "--fieldNaming", "camelCase", "--dryRun")["code"] == "error.codegen." + code
         print(f"{calls} Agent CLI checks passed")
+
+
+def check_csv_and_outputs(root, call, failure):
+    data = root / "Csv"
+    data.mkdir()
+    selected = ("--dataDir", "Csv")
+    item, shop = data / "Item.csv", data / "Shop.csv"
+    payload = (b'##var,id,name,#note\n##type,int,string,\n#comment,,,\n\n,1," a,b""c\nd ",\n'
+               b',2, two ,\n,3,"three",\n\n')
+    item.write_bytes(payload)
+    ignored = data / "node_modules" / "Bad.csv"
+    ignored.parent.mkdir()
+    ignored.write_bytes(b"invalid")
+    shop.write_bytes(b"##var,id\n##type,int\n,1,extra\n")
+    for args in [(), ("get", "Shop"), ("format",), ("-c", "ts", "--out", "Invalid")]:
+        e = failure(*args, *selected)
+        assert (e["code"], e["row"], e["column"]) == ("error.data.extra_column", 3, 3), e
+    assert not (root / "Invalid").exists() and item.read_bytes() == payload
+    shop.write_bytes(b"##var,id\n##type,int\n,1,\xff\n")
+    assert failure("format", *selected)["code"] == "error.data.encoding"
+    assert item.read_bytes() == payload
+    shop.write_bytes(b"##var,id,items,links,labels,other,empty\n"
+                     b"##type,int,list<ref<Item>>,map<ref<Item>:ref<Item>>,map<string:string>#kvsep=:,ref<Item?>,ref<Item>?\n"
+                     b",1,1|2,2=1,x=y:hello,,,\n")
+    before = call("get", "Item", *selected)
+    assert before[0]["name"] == ' a,b"c\nd ' and before[1]["name"] == "two"
+    assert call("format", "--dryRun", *selected)["updated"] == 2 and item.read_bytes() == payload
+    assert call("format", *selected)["updated"] == 2
+    assert item.read_bytes() == b"\xef\xbb\xbf" + payload.replace(b'"three"', b'three').replace(b"\n", b"\r\n")
+    assert ignored.read_bytes() == b"invalid"
+    assert call("format", *selected)["unchanged"] == 2
+    assert before == call("get", "Item", *selected)
+    row = call("get", "Shop", *selected)[0]
+    assert row["items"] == [1, 2] and row["links"] == [[2, 1]] and row["labels"] == [["x=y", "hello"]]
+    assert len(call("refs", "Item", "1", *selected)) == 2
+    for opt, value, code in [("--fields", "missing", "invalid_projection"), ("--where", "bad=x", "invalid_filter_field"),
+                             ("--where", "items=x", "invalid_filter_type")]:
+        e = failure("get", "Shop", opt, value, *selected)
+        assert e["table"] == "TbShop" and e["option"] == opt and e["code"] == "error.cli." + code
+    for args in [("format", "-c", "ts"), ("format", "-t", "c"), ("-c", "ts", "--unity"),
+                 ("-c", "cs", "ts", "--file", "file"), ("--ext", "bytes"), ("-c", "ts", "--codeOnly", "--ext", "dat"),
+                 ("-c", "cs", "--unity", "-x", "cs.vector=dotnet"), ("-c", "ts", "--file", "a", "-x", "ts.outputFile=b"),
+                 ("-d", "bin", "--noClean", "-x", "bin.cleanUpOutputDir=true")]:
+        assert failure(*args, *selected)["category"] == "cli"
+    assert failure("-t", "clinet", *selected)["code"] == "error.cli.invalid_target"
+    for args in [("--ext", ".CSV"), ("-x", "bin.fileExt=test.Xlsx")]:
+        assert failure("-d", "bin", *args, *selected)["code"] == "error.cli.invalid_extension"
+    assert failure("-c", "ts", "--file", "x.Csv", *selected)["code"] == "error.output.input_conflict"
+    args = ("-c", "ts", "--file", "Config.ts", "--ext", "bytes", "--out", "Build", *selected)
+    assert call(*args, "-t", "c")["created"] == 3
+    assert call(*args, "-t", "client")["reused"] == 2
+    binary = root / "Build/bin/tbshop.bytes"
+    original = binary.read_bytes()
+    for extra in [(), ("--dryRun",)]:
+        assert failure(*args, "-t", "s", *extra)["code"] == "error.output.group_conflict"
+    assert binary.read_bytes() == original and (root / "Build/ts/Config.ts").exists()
+    item.write_bytes(item.read_bytes().replace(b",int,", b",string,"))
+    assert call(*args, "-t", "c")["reused"] == 0 and binary.read_bytes() != original
+    call("-d", "bin", *selected, "--out", "Build", "-t", "c", "--noClean")
+    assert binary.exists()
+    assert call("-d", "bin", *selected, "--out", "Build", "-t", "c")["deleted"] == 2
+    for invalid, code in [("ref<Shop>", "ref_cycle"), ("map<int:int>#kvsep=|", "separator_conflict"),
+                          ("map<int:int>#kvsep=", "invalid_kvsep"), ("int#kvsep=:", "invalid_kvsep")]:
+        shop.write_text(f"##var,id,value\n##type,int,{invalid}\n" if invalid != "ref<Shop>" else "##var,id\n##type,ref<Shop>\n", encoding="utf8")
+        assert failure(*selected)["code"] == "error.schema." + code

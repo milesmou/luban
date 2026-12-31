@@ -32,6 +32,7 @@ npm install -D @milesmou/luban
 
 ```bash
 npx luban --checkExcel
+npx luban format --dryRun
 npx luban info Item
 npx luban get Item 1001 1002
 npx luban get Item --where price=20 --fields id,title --limit 10

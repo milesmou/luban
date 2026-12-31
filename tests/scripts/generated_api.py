@@ -24,12 +24,12 @@ def setup():
     write("Data/battle/Target.csv", "##var,id,tag\n##type,int,string\n,1,Hi\n,2,Hey\n")
     write("Data/Word.csv", "##var,key,val\n##type,string,string\n,k1,hello\n")
     write("Data/Scalar.csv", """##var,id,quality,bonus,starts,opt_target,opt_word,pos,offset,opt_pos,path
-##type,int,string#set=COMMON|RARE,int?,datetime,int?#ref=battle.Target,string?#ref=Word,vec2,vec3,vec2?,list<vec2>
+##type,int,string#set=COMMON|RARE,int?,datetime,ref<battle.Target>?,ref<Word>?,vec2,vec3,vec2?,list<vec2>
 ,1,RARE,null,2026-01-01 00:00:00,null,null,1.5;2.5,1;-2.5;3,,0;0|3;4
 ,2,COMMON,-128,2026-01-02,2,k1,5:6,0:0:0,7.5:8.5,
 """)
     write("Data/Other.csv", """##var,id,items,set_items,by_name
-##type,int,list<int#ref=battle.TbTarget>,set<int#ref=battle.TbTarget>,map<string:int#ref=battle.TbTarget>
+##type,int,list<ref<battle.TbTarget>>,set<ref<battle.TbTarget>>,map<string:ref<battle.TbTarget>>
 ,1,1|2,1|2,hi=1|hey=2
 """)
     write("Data/Nested.csv", """##var,id,grid,groups,pairs
@@ -41,7 +41,7 @@ def setup():
     write("Data/Rank.csv", "##list#index=id|stage+stars,id,stage,stars\n##type,int,int,int\n,9,2,3\n")
     write("Data/Score.csv", "##list#index=uid+stage,uid,stage,points\n##type,int,int,int\n,1,2,99\n")
     run(exe, "-c", "cs", "ts", "js", "gd", "--fieldNaming", "language")
-    run(exe, "-c", "cs", "--codeOnly", "--fieldNaming", "language", "-x", "cs.vector=unity", "cs.outputFile=UnitySchema.cs", "outputCodeDir=Gen/unity/cs")
+    run(exe, "-c", "cs", "--codeOnly", "--fieldNaming", "language", "--unity", "--file", "UnitySchema.cs", "--codeDir", "Gen/unity/cs")
 
 
 def cs():

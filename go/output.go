@@ -14,6 +14,7 @@ import (
 )
 
 type manifest struct {
+	Group  string            `json:"group,omitempty"`
 	Target string            `json:"target"`
 	Files  map[string]string `json:"files"`
 	Inputs map[string]string `json:"inputs"`
@@ -78,6 +79,18 @@ func validateName(name string) {
 		fail("output", "Unsafe filename %s", name)
 	}
 }
+func sourceName(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".csv", ".xlsx":
+		return true
+	}
+	return false
+}
+func protectSource(path string) {
+	if sourceName(path) {
+		panic(M{"category": "output", "code": "error.output.input_conflict", "path": path, "message": "Reserved input file: " + path})
+	}
+}
 func validateOutput(dir, name string) {
 	for _, part := range strings.Split(name, "/") {
 		validateName(part)
@@ -109,7 +122,8 @@ func snapshot(b []byte) string {
 	}
 	return hash(b)
 }
-func save(path string, data []byte) {
+func save(path string, data []byte) { saveMode(path, data, 0600, "") }
+func saveMode(path string, data []byte, mode os.FileMode, before string) {
 	dir := filepath.Dir(path)
 	check(os.MkdirAll(dir, 0755))
 	tmp, e := os.CreateTemp(dir, ".luban-*")
@@ -119,6 +133,12 @@ func save(path string, data []byte) {
 	closeErr := tmp.Close()
 	check(e)
 	check(closeErr)
+	if mode != 0600 {
+		check(os.Chmod(tmp.Name(), mode))
+	}
+	if before != "" && snapshot(existing(path)) != before {
+		panic(M{"category": "output", "code": "error.output.input_changed", "file": path, "message": "CSV changed during format: " + path})
+	}
 	check(os.Rename(tmp.Name(), path))
 }
 
@@ -139,9 +159,17 @@ func (p *project) binInput(t *table) string {
 			columns = append(columns, f)
 		}
 	}
-	h.Write(encode([]any{"bin9", len(columns), len(t.rows)}))
+	h.Write(encode([]any{"bin10", len(columns), len(t.rows)}))
+	var addType func(*dtype)
+	addType = func(d *dtype) {
+		add(d.kind)
+		for _, a := range d.args {
+			addType(a)
+		}
+	}
 	for _, f := range columns {
 		add(f.raw)
+		addType(f.typ)
 	}
 	for r := t.s.start; r < len(t.s.rows); r++ {
 		if t.s.skipRecord(r) {
@@ -182,11 +210,24 @@ func (p *project) generate(stats M) {
 		prev := existing(path)
 		var old manifest
 		if prev != nil {
-			if json.Unmarshal(prev, &old) != nil || old.Target != target || old.Files == nil {
+			if json.Unmarshal(prev, &old) != nil || old.Files == nil {
+				old = manifest{}
+			}
+			if old.Group != "" && old.Group != p.target {
+				for _, name := range slices.Sorted(maps.Keys(old.Files)) {
+					validateOutput(dir, name)
+					if _, err := os.Lstat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+						check(err)
+						panic(M{"category": "output", "code": "error.output.group_conflict", "path": dir, "target": p.target, "existingTarget": old.Group, "message": "Directory already contains output for " + old.Group})
+					}
+				}
+			}
+			if old.Target != target {
 				old = manifest{}
 			}
 		}
-		next := manifest{target, map[string]string{}, map[string]string{}}
+		next := manifest{Group: p.target, Target: target, Files: map[string]string{}, Inputs: map[string]string{}}
+		var binTables map[string]*table
 		var files map[string][]byte
 		if data {
 			files = map[string][]byte{}
@@ -199,24 +240,15 @@ func (p *project) generate(stats M) {
 				coded("cli", "error.cli.invalid_xargs", "Invalid file extension")
 			}
 			validateName(ext)
-			names := map[string]bool{}
+			binTables = map[string]*table{}
 			for _, t := range p.visibleTables {
 				name := strings.ReplaceAll(t.out, "\\", "/") + "." + ext
-				validateOutput(dir, name)
-				if names[strings.ToLower(name)] {
+				if _, exists := files[name]; exists {
 					fail("output", "Duplicate output %s", name)
 				}
-				names[strings.ToLower(name)] = true
-				input := p.binInput(t)
-				next.Inputs[name] = input
-				if old.Inputs[name] == input {
-					if b := existing(filepath.Join(dir, name)); b != nil && hash(b) == old.Files[name] {
-						files[name] = b
-						reused++
-						continue
-					}
-				}
-				files[name] = p.binData(t)
+				next.Inputs[name] = p.binInput(t)
+				binTables[name] = t
+				files[name] = nil
 			}
 		} else {
 			rawFiles := p.code(target)
@@ -243,7 +275,17 @@ func (p *project) generate(stats M) {
 
 			b := files[name]
 			file := filepath.Join(dir, name)
+			protectSource(file)
 			was := existing(file)
+			if data {
+				if was != nil && old.Inputs[name] == next.Inputs[name] && hash(was) == old.Files[name] {
+					next.Files[name] = old.Files[name]
+					reused++
+					unchanged++
+					continue
+				}
+				b = p.binData(binTables[name])
+			}
 			next.Files[name] = hash(b)
 			if was != nil && bytes.Equal(was, b) {
 				unchanged++
@@ -270,6 +312,10 @@ func (p *project) generate(stats M) {
 			file := filepath.Join(dir, name)
 			was := existing(file)
 			if was == nil {
+				continue
+			}
+			if sourceName(file) {
+				kept = append(kept, file)
 				continue
 			}
 			if !clean {

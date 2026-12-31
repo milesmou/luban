@@ -16,12 +16,11 @@ import (
 var helpTemplate string
 var help, optionByFlag = optionHelp(helpTemplate)
 
-var version = "1.0.11"
+var version = "1.1.0"
 
 var (
 	identifier = regexp.MustCompile("^[a-zA-Z_][a-zA-Z_0-9]*$")
 	negIntRe   = regexp.MustCompile("^-[0-9]+$")
-	targetRe   = regexp.MustCompile("^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$")
 
 	defaultGroups = []string{"c", "s"}
 	allGroups     = []string{"c", "s"}
@@ -162,9 +161,9 @@ func parse(args []string) *project {
 	if len(pos) > 0 {
 		p.action = pos[0]
 		switch p.action {
-		case "list", "schema":
+		case "list", "schema", "format":
 			if len(pos) != 1 {
-				cli("Unexpected argument")
+				cli("Unexpected argument: %s", pos[1])
 			}
 		case "info", "get", "refs", "deps":
 			if len(pos) < 2 || p.action == "refs" && len(pos) < 3 {
@@ -182,15 +181,21 @@ func parse(args []string) *project {
 			panic(M{"category": "cli", "code": "error.cli.invalid_field_naming", "message": "Invalid --fieldNaming: " + style, "value": style, "expected": styles})
 		}
 	}
+	p.checkMode()
 	p.parseFilters()
 	p.checkExtras()
-	if p.action != "" && (o["codeTarget"] != nil || o["dataTarget"] != nil || o["dryRun"] != nil) {
-		cli("Inspection cannot be combined with generation.")
-	}
+
 	p.dir = o.val("dataDir", ".")
 	if o["dataDir"] == nil {
 		if st, e := os.Stat("Data"); e == nil && st.IsDir() {
 			p.dir = "Data"
+		}
+	}
+	for _, target := range o["target"] {
+		switch target {
+		case "all", "client", "c", "server", "s":
+		default:
+			panic(M{"category": "cli", "code": "error.cli.invalid_target", "option": "--target", "value": target, "target": target, "expected": []string{"all", "client", "c", "server", "s"}, "message": "Invalid target: " + target})
 		}
 	}
 	p.target = o.val("target", "all")
@@ -202,8 +207,8 @@ func parse(args []string) *project {
 	}
 	p.manager = o.val("manager", "Tables")
 	p.module = o.val("topModule", "cfg")
-	if !valid(p.manager) || p.module != "" && !qualified(p.module) || !targetRe.MatchString(p.target) || strings.HasSuffix(p.target, ".") {
-		cli("Invalid manager, module or target")
+	if !valid(p.manager) || p.module != "" && !qualified(p.module) {
+		cli("Invalid manager %q or module %q", p.manager, p.module)
 	}
 	p.groups = slices.Clone(allGroups)
 	if g := map[string]string{"client": "c", "server": "s"}[p.target]; g != "" {
@@ -238,7 +243,7 @@ func (p *project) run() any {
 		return p.excelReport()
 	}
 	p.schema()
-	if p.action != "" {
+	if p.action != "" && p.action != "format" {
 		return p.inspect()
 	}
 	generating := len(o["codeTarget"])+len(o["dataTarget"]) > 0
@@ -249,7 +254,9 @@ func (p *project) run() any {
 	}
 	records := p.validate(nil)
 	stats := M{"version": 1, "ok": true, "exitCode": 0, "errors": []any{}, "tables": len(p.tables), "records": records}
-	if generating {
+	if p.action == "format" {
+		p.formatCSV(stats)
+	} else if generating {
 		p.generate(stats)
 	}
 	return stats
@@ -262,13 +269,19 @@ func main() {
 				e = M{"category": "runtime", "code": "error.runtime", "message": fmt.Sprint(r)}
 			}
 			if e["errors"] == nil {
-				if e["category"] == "output" {
+				if e["code"] == "error.output" {
 					e["category"] = "runtime"
 					e["code"] = "error.io"
 				}
 				e = M{"version": 1, "exitCode": 1, "ok": false, "errors": []M{e}}
 			}
-			e["errorCount"] = len(e["errors"].([]M))
+			issues := e["errors"].([]M)
+			for _, issue := range issues {
+				if issue["severity"] == nil {
+					issue["severity"] = "error"
+				}
+			}
+			e["errorCount"] = len(issues)
 			fmt.Fprintln(os.Stderr, string(encode(e)))
 			os.Exit(1)
 		}

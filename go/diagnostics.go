@@ -28,7 +28,8 @@ func (d *dtype) explain(e M, code string) {
 	case "duplicate_key":
 		hint = "Use a unique key"
 	case "map":
-		hint = "Provide key=value entries separated by the map separator"
+		e["expected"] = d.keySeparators()
+		hint = "Use a map key separator from expected"
 	case "number":
 		hint = "Use a finite numeric value"
 	case "ref":

@@ -60,35 +60,60 @@ func csvRows(path, file string, headersOnly bool) ([][]string, bool) {
 		data, e = os.ReadFile(path)
 		check(e)
 	}
+	return decodeCSV(data, file, nil), deferred
+}
+
+// Both the raw Excel audit and the typed reader use physical CSV positions.
+func walkCSV(in io.Reader, visit func(*csv.Reader, []string, int) bool) (*csv.ParseError, int) {
+	r := csv.NewReader(in)
+	r.FieldsPerRecord = -1
+	for {
+		row, err := r.Read()
+		if err == io.EOF {
+			return nil, 0
+		}
+		if bad, ok := err.(*csv.ParseError); ok {
+			return bad, len(row) + 1
+		}
+		check(err)
+		line, _ := r.FieldPos(0)
+		if !visit(r, row, line) {
+			return nil, 0
+		}
+	}
+}
+
+func decodeCSV(data []byte, file string, out *csvFormatter) [][]string {
 	if !utf8.Valid(data) {
-		fail("data", "%s is not valid UTF-8", file)
+		panic(M{"category": "data", "code": "error.data.encoding", "file": file, "message": "Invalid UTF-8: " + file, "expected": "UTF-8"})
 	}
 	input := strings.TrimPrefix(string(data), "\ufeff")
 	lines := strings.Split(input, "\n")
-	r := csv.NewReader(strings.NewReader(input))
-	r.FieldsPerRecord = -1
 	var rows [][]string
-	for {
-		row, e := r.Read()
-		if e != nil {
-			if e == io.EOF {
-				break
-			}
-			fail("data", "%s: %v", file, e)
+	bad, column := walkCSV(strings.NewReader(input), func(r *csv.Reader, row []string, line int) bool {
+		if out != nil {
+			out.begin(line)
 		}
-		for i := range row {
-			line, col := r.FieldPos(i)
-			if col > len(lines[line-1]) || lines[line-1][col-1] != '"' {
-				row[i] = strings.TrimSpace(row[i])
+		for i, raw := range row {
+			l, col := r.FieldPos(i)
+			quoted := col <= len(lines[l-1]) && lines[l-1][col-1] == '"'
+			if out != nil {
+				out.cell(i, raw, quoted, len(row) == 1)
+			}
+			if !quoted {
+				row[i] = strings.TrimSpace(raw)
 			}
 		}
-		line, _ := r.FieldPos(0)
 		for len(rows) < line-1 {
 			rows = append(rows, nil)
 		}
 		rows = append(rows, row)
+		return true
+	})
+	if bad != nil {
+		panic(M{"category": "data", "code": "error.data.invalid_csv", "file": file, "row": bad.Line, "column": column, "byteColumn": bad.Column, "message": bad.Error(), "expected": "comma-separated CSV with escaped double quotes"})
 	}
-	return rows, deferred
+	return rows
 }
 
 func excelRows(ob *openBook, name string, headersOnly bool) ([][]string, bool) {

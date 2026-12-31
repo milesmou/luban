@@ -37,3 +37,5 @@ python -B -X utf8 tests/scripts/generated_api.py go/bin/luban.exe
 
 - `lazy_tables.py` 验证 CLI、诊断、输出保护、四个单文件代码目标、Schema 标准输出和已移除目标/选项的拒绝行为、按表增量复用、ByteBuf、全量与懒加载、异步加载、卸载和失败重试。Godot 使用真实 Bin 检查紧凑整数边界、浮点数、UTF-8、截断和尾随字节。
 - `generated_api.py` 编译并执行 C#（分别验证 `.NET` 与 `Unity` 向量模式，单文件 `Schema.cs`，零外部运行时依赖、无需 `AllowUnsafeBlocks`）、TS（含 `string#set` 字面量联合类型）、JS 和 GDScript 的 Bin 调用端，覆盖嵌套容器、`vec2`/`vec3`（含可空与容器嵌套）、外键直查、子命名空间、单例（`##global`）、单索引与联合索引访问、原始字节 loader 和独立卸载。测试脚本在临时目录创建消费端工程，测试结束后清理。构建和发布 Go 工具无需安装 .NET。
+
+命令行回归还会检查帮助与随包手册中的参数、短参数冲突、分组隔离、CSV 整理前后的值与幂等性、Excel 风险分组上限、外键类型变化时的 Bin 缓存失效和 Map 分隔符。所有写入测试均在临时目录执行。

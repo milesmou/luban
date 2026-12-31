@@ -24,6 +24,7 @@ type sheet struct {
 	varRow     int
 	start      int
 	deferred   bool
+	format     *plan
 }
 
 func (s *sheet) source() M { m := M{"file": s.file}; put(m, "sheet", s.name); return m }
@@ -82,6 +83,12 @@ func (p *project) scan() {
 			return nil
 		}
 		if d.IsDir() {
+			if strings.EqualFold(d.Name(), "node_modules") {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !sourceName(d.Name()) {
 			return nil
 		}
 		file, e := filepath.Rel(p.dir, path)
@@ -100,11 +107,15 @@ func (p *project) readInput(file, abs string) {
 		}
 		return
 	}
-	headersOnly := p.action != ""
+	headersOnly := p.action != "" && p.action != "format"
 	switch strings.ToLower(filepath.Ext(file)) {
 	case ".csv":
 		s := &sheet{abs: abs, file: file}
-		s.rows, s.deferred = csvRows(abs, file, headersOnly)
+		if p.action == "format" {
+			s.prepareFormat()
+		} else {
+			s.rows, s.deferred = csvRows(abs, file, headersOnly)
+		}
 		p.sheets[file] = s
 	case ".xlsx":
 		ob := openExcel(abs)
@@ -218,6 +229,13 @@ func (s *sheet) layout() {
 		schemaErr("Unsupported vertical header %s in %s", v0, s.file)
 	}
 	if globalHeader(v0) {
+		if s.name == "" {
+			for i, row := range s.rows {
+				if !strings.HasPrefix(at(row, 0), "#") {
+					checkWidth(s.file, row, i, len(s.rows[0]))
+				}
+			}
+		}
 		s.vertical = true
 		s.mode = "one"
 		var cols [][]string
@@ -420,6 +438,7 @@ func (p *project) schema() {
 		for _, f := range t.fields {
 			func() {
 				defer t.s.annotate(f, "##type")
+				f.typ.resolveRefs()
 				f.typ.checkDefinition(nil)
 				if p.active(f.groups) {
 					p.dependencies(t, f.typ)

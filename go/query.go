@@ -35,13 +35,16 @@ func (p *project) query(t *table) any {
 	if len(p.args) > 0 && t.field(t.key) == nil {
 		cli("get by ID requires a single primary key")
 	}
+	badField := func(option, code, name, detail string) {
+		panic(M{"category": "cli", "code": "error.cli." + code, "table": t.name, "field": name, "option": option, "value": p.opt[strings.TrimPrefix(option, "--")], "message": detail + name})
+	}
 	for _, key := range slices.Sorted(maps.Keys(p.filters)) {
 		f := t.field(key)
 		if f == nil || !p.active(f.groups) {
-			cli("Unknown or hidden filter field %s", key)
+			badField("--where", "invalid_filter_field", key, "Unknown or hidden filter field: ")
 		}
 		if len(f.typ.args) > 0 || f.typ.kind == "vec2" || f.typ.kind == "vec3" {
-			cli("Filter requires a scalar field: %s", key)
+			badField("--where", "invalid_filter_type", key, "Filter requires a scalar field: ")
 		}
 	}
 	fields := t.fields
@@ -52,7 +55,7 @@ func (p *project) query(t *table) any {
 			for _, name := range strings.Split(list, ",") {
 				f := t.field(name)
 				if f == nil || !p.active(f.groups) || seen[name] {
-					panic(M{"category": "cli", "code": "error.cli.invalid_projection", "field": name, "message": "Unknown, hidden or duplicate field: " + name})
+					badField("--fields", "invalid_projection", name, "Unknown, hidden or duplicate field: ")
 				}
 				seen[name] = true
 				fields = append(fields, f)

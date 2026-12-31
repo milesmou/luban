@@ -1,13 +1,14 @@
 Luban {{VERSION}} (Go: C#, TypeScript, JavaScript, GDScript | xlsx, UTF-8 csv | bin)
-Usage: Luban [list | info <tables...> | deps <tables...> | get <table> [ids...] | refs <table> <ids...> | schema] [options]
+Usage: Luban [format | list | info <tables...> | deps <tables...> | get <table> [ids...] | refs <table> <ids...> | schema] [options]
 
 Quick start:
   luban                       validate all tables, no files written
   luban -c ts                 generate TypeScript and Bin in Gen/all/
-  luban -c cs -x cs.vector=unity  generate Unity C# (UnityEngine.Vector2/3) and Bin
+  luban -c cs --unity          generate Unity C# (UnityEngine.Vector2/3) and Bin
   luban -c gd                 generate GDScript and Bin (all 4 languages emit a single file with embedded ByteBuf)
 
 Input and inspection:
+  format                      validate, then normalize CSV to UTF-8 BOM and CRLF; --dryRun previews
   list                        list tables, input files and keys
   info <tables...>            fields, constraints and table dependencies
   deps <tables...>            direct dependencies and dependents only
@@ -22,14 +23,17 @@ Options:
 
   Default outputs: Gen/<target>/<language or bin>/. Exact directories override --out.
   luban -c ts -t c --out Assets/Gen --dryRun
-  luban --checkExcel          audit CSV encoding, delimiters, formulas and conversion risks
+  luban --checkExcel          audit CSV risks by field (severity, count, sampleRows)
+  luban format --dryRun       preview CSV changes without writing
+  luban -c ts --file Config.ts --ext bytes --noClean
+  Use separate output directories per group. CSV and XLSX names are reserved.
 
 Input syntax:
   Auto-import: Guide.csv (or #Guide.csv) -> TbGuide (table), TGuide (record)
   Table headers: ##var (map), ##list (list), ##global (vertical singleton); ##type, optional ##group, ##; A1 tags: #group, #index (multi-values use |)
   Built-in types: bool, int, long (decimal only), float, double, string, datetime, vec2, vec3 (default sep ;)
-  Containers: list<T>, set<T>, map<K:V> (default sep |, map k=v; range [a..b], set a|b)
-  UTF-8 BOM, CRLF and comma columns recommended. Use #ref=Item or #ref=battle.Item.
+  Containers: list<T>, set<T>, map<K:V> (default sep |, map k=v, #kvsep=: for colon only; range [a..b], set a|b)
+  UTF-8 BOM, CRLF and comma columns recommended. Use ref<Item>, list<ref<Item>> or int#ref=battle.Item.
   Groups: built-in c (client) and s (server); data row column A must be empty or '#' comment
   -x cs.vector=dotnet|unity   C# vec2/vec3 target (default: dotnet -> System.Numerics, unity -> UnityEngine)
 Dates: datetime uses fixed UTC+8 and exports Unix seconds.

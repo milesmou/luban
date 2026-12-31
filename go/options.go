@@ -46,9 +46,6 @@ func (p *project) checkExtras() {
 }
 func (p *project) parseFilters() {
 	if p.opt["count"] != nil || p.opt["fields"] != nil {
-		if p.action != "get" {
-			cli("--count and --fields require get")
-		}
 		if p.opt["count"] != nil && (p.opt["fields"] != nil || p.opt["limit"] != nil || p.opt["offset"] != nil) {
 			cli("--count cannot be combined with --fields, --limit or --offset")
 		}
@@ -57,9 +54,6 @@ func (p *project) parseFilters() {
 		a := p.opt[k]
 		if len(a) == 0 {
 			continue
-		}
-		if p.action != "get" {
-			cli("--%s requires get", k)
 		}
 		if k == "where" {
 			p.filters = map[string]string{}
@@ -87,37 +81,75 @@ func (p *project) parseFilters() {
 	}
 }
 
+type optionMode uint8
+
+const (
+	generateMode optionMode = 1 << iota
+	queryMode
+	getMode
+	auditMode
+	formatMode
+	allModes = generateMode | queryMode | getMode | auditMode | formatMode
+)
+
+func (p *project) checkMode() {
+	mode := generateMode
+	switch p.action {
+	case "get":
+		mode = getMode
+	case "format":
+		mode = formatMode
+	case "":
+		if p.opt["checkExcel"] != nil {
+			mode = auditMode
+		}
+	default:
+		mode = queryMode
+	}
+	for _, k := range slices.Sorted(maps.Keys(p.opt)) {
+		flag := "--" + k
+		if optionByFlag[flag].modes&mode == 0 {
+			panic(M{"category": "cli", "code": "error.cli.incompatible_option", "option": flag, "command": p.action, "value": p.opt[k], "message": "Incompatible option " + flag})
+		}
+	}
+}
+
 // Flags, aliases, value shapes and help are maintained together.
 type optionSpec struct {
 	name, alias, value, description string
 	multi                           bool
+	modes                           optionMode
 }
 
 func optionHelp(body string) (string, map[string]optionSpec) {
 	byFlag := map[string]optionSpec{}
 	var lines strings.Builder
 	for _, opt := range []optionSpec{
-		{"dataDir", "", "<dir>", "input directory (default: Data if present, else .)", false},
-		{"target", "t", "<name>", "all, client (c), server (s), or custom (all groups)", false},
-		{"checkExcel", "", "", "read-only CSV compatibility audit (standalone, with --dataDir)", false},
-		{"where", "", "field=value", "get: exact scalar match; repeat for AND", false},
-		{"limit", "", "N", "get: page size after filtering", false},
-		{"offset", "", "N", "get: zero-based offset", false},
-		{"fields", "", "id,title", "get: visible fields in requested order", false},
-		{"count", "", "", "get: matching count, without paging or --fields", false},
-		{"codeTarget", "c", "<names>", "cs, ts, js, gd; includes Bin unless --codeOnly", true},
-		{"dataTarget", "d", "<name>", "bin (.bin)", true},
-		{"codeOnly", "", "", "generate only code (requires -c, excludes -d)", false},
-		{"out", "", "<dir>", "root containing target subdirectories, e.g. ts/ and bin/", false},
-		{"codeDir", "", "<dir>", "exact code directory for a single language", false},
-		{"binDir", "", "<dir>", "exact Bin directory", false},
-		{"dryRun", "", "", "preview changes with -c or -d without writing", false},
-		{"xargs", "x", "<k=v>", "outputCodeDir, outputDataDir, outputFile, cleanUpOutputDir, bin.fileExt, cs.vector", true},
-		{"topModule", "", "<ns>", "top module (default cfg, empty for none)", false},
-		{"fieldNaming", "", "<style>", "original (default), language, camelCase, PascalCase or snake_case", false},
-		{"manager", "", "<name>", "root manager class (default Tables)", false},
-		{"help", "h", "", "show help", false},
-		{"version", "", "", "print version", false},
+		{"dataDir", "", "<dir>", "input directory (default: Data if present, else .)", false, allModes},
+		{"target", "t", "<name>", "all, client (c), server (s)", false, generateMode | queryMode | getMode},
+		{"checkExcel", "", "", "read-only CSV compatibility audit (standalone, with --dataDir)", false, auditMode},
+		{"where", "", "field=value", "get: exact scalar match; repeat for AND", false, getMode},
+		{"limit", "", "N", "get: page size after filtering", false, getMode},
+		{"offset", "", "N", "get: zero-based offset", false, getMode},
+		{"fields", "", "id,title", "get: visible fields in requested order", false, getMode},
+		{"count", "", "", "get: matching count, without paging or --fields", false, getMode},
+		{"codeTarget", "c", "<names>", "cs, ts, js, gd; includes Bin unless --codeOnly", true, generateMode},
+		{"dataTarget", "d", "<name>", "bin (.bin)", true, generateMode},
+		{"codeOnly", "", "", "generate only code (requires -c, excludes -d)", false, generateMode},
+		{"out", "", "<dir>", "root containing target subdirectories, e.g. ts/ and bin/", false, generateMode},
+		{"codeDir", "", "<dir>", "exact code directory for a single language", false, generateMode},
+		{"binDir", "", "<dir>", "exact Bin directory", false, generateMode},
+		{"file", "", "<name>", "output filename for one language", false, generateMode},
+		{"ext", "", "<suffix>", "Bin extension (default bin, excludes csv and xlsx)", false, generateMode},
+		{"unity", "", "", "use UnityEngine vectors (requires -c cs)", false, generateMode},
+		{"noClean", "", "", "keep obsolete generated files", false, generateMode},
+		{"dryRun", "", "", "preview format or generation without writing", false, generateMode | formatMode},
+		{"xargs", "x", "<k=v>", "outputCodeDir, outputDataDir, outputFile, cleanUpOutputDir, bin.fileExt, cs.vector", true, generateMode},
+		{"topModule", "", "<ns>", "top module (default cfg, empty for none)", false, generateMode | queryMode | getMode},
+		{"fieldNaming", "", "<style>", "original (default), language, camelCase, PascalCase or snake_case", false, generateMode | queryMode | getMode},
+		{"manager", "", "<name>", "root manager class (default Tables)", false, generateMode | queryMode | getMode},
+		{"help", "h", "", "show help", false, allModes},
+		{"version", "", "", "print version", false, allModes},
 	} {
 		label := "--" + opt.name
 		byFlag[label] = opt
@@ -135,15 +167,7 @@ func optionHelp(body string) (string, map[string]optionSpec) {
 
 func (p *project) configureOutputs() {
 	o := p.opt
-	if o["checkExcel"] != nil {
-		if p.action != "" {
-			cli("--checkExcel cannot be combined with %s", p.action)
-		}
-		for _, k := range slices.Sorted(maps.Keys(o)) {
-			if k != "checkExcel" && k != "dataDir" && k != "help" && k != "version" {
-				cli("--checkExcel cannot be combined with --%s", k)
-			}
-		}
+	if p.action != "" || o["checkExcel"] != nil {
 		return
 	}
 	var codes []string
@@ -165,26 +189,51 @@ func (p *project) configureOutputs() {
 	if !exportBin && len(codes) == 0 && o["dryRun"] != nil {
 		panic(M{"category": "cli", "code": "error.cli.dry_run_without_target", "option": "--dryRun", "message": "--dryRun requires -c or -d"})
 	}
-	for _, k := range []string{"out", "codeDir", "binDir"} {
+	for _, k := range []string{"out", "codeDir", "binDir", "file", "ext", "unity", "noClean"} {
 		if o[k] == nil {
 			continue
 		}
 		v := o.val(k, "")
-		if len(o[k]) != 1 || strings.TrimSpace(v) == "" || p.action != "" || len(codes) == 0 && !exportBin ||
-			k == "codeDir" && len(codes) != 1 || k == "binDir" && !exportBin {
-			panic(M{"category": "cli", "code": "error.cli.invalid_output_option", "option": "--" + k, "value": v, "message": "Invalid output option --" + k})
+		valid := len(o[k]) == 1 && strings.TrimSpace(v) != "" && (len(codes) > 0 || exportBin)
+		var key, target string
+		switch k {
+		case "codeDir", "file":
+			valid = valid && len(codes) == 1
+			if valid {
+				target = codes[0]
+			}
+			key = "outputCodeDir"
+			if k == "file" {
+				key = "outputFile"
+			}
+		case "binDir":
+			valid = valid && exportBin
+			key, target = "outputDataDir", "bin"
+		case "ext":
+			valid = valid && exportBin
+			key = "bin.fileExt"
+		case "unity":
+			valid = valid && slices.Contains(codes, "cs")
+			key, v = "cs.vector", "unity"
+		case "noClean":
+			key, v = "cleanUpOutputDir", "false"
+			for extra := range p.extra {
+				if strings.HasSuffix(extra, "."+key) {
+					valid = false
+				}
+			}
 		}
-		if k == "out" {
-			continue
+		_, global := p.extra[key]
+		_, local := p.extra[target+"."+key]
+		if !valid || global || local {
+			panic(M{"category": "cli", "code": "error.cli.invalid_output_option", "option": "--" + k, "value": o.val(k, ""), "message": "Invalid or conflicting output option --" + k})
 		}
-		key, target := "outputDataDir", "bin"
-		if k == "codeDir" {
-			key, target = "outputCodeDir", codes[0]
+		if key != "" {
+			p.extra[key] = v
 		}
-		if p.x(target, key, "") != "" {
-			cli("Conflicting --%s and -x %s", k, key)
-		}
-		p.extra[key] = v
+	}
+	if ext := p.extra["bin.fileExt"]; sourceName("bin." + strings.TrimSpace(ext)) {
+		panic(M{"category": "cli", "code": "error.cli.invalid_extension", "option": "bin.fileExt", "value": ext, "message": "Reserved input extension: " + ext})
 	}
 	if o["codeOnly"] != nil && p.x("bin", "outputDataDir", "") != "" {
 		cli("--codeOnly conflicts with outputDataDir")
